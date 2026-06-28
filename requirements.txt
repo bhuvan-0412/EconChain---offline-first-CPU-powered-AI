@@ -3,3 +3,10 @@ pymupdf==1.23.22
 pytesseract==0.3.10
 bcrypt==4.1.2
 requests==2.31.0
+
+
+black==24.2.0
+flake8==7.0.0
+mypy==1.8.0
+bandit==1.7.7
+types-requests==2.31.0.20240125

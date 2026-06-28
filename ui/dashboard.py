@@ -1,61 +1,46 @@
 import streamlit as st
-from database.queries import get_user_history
-import json
+import pandas as pd
+from database.schema import get_db_connection
 
 def show_dashboard():
-    st.title(f"📊 Dashboard Workspace")
-    st.subheader(f"Analyst Focus: {st.session_state['full_name']} (@{st.session_state['username']})")
+    st.title("📊 Analyst Dashboard Workspace")
+    st.markdown("Review your saved documents and analysis history:")
     st.markdown("---")
     
-    records = get_user_history(st.session_state["user_id"])
+    # Safely pull current active session analytical token index ID
+    user_id = st.session_state.get("user_id", 1)
     
-    if not records:
-        st.info("No documents analyzed yet. Proceed to the Upload page to generate intelligence assets.")
-        return
-        
-    # Micro Metrics Matrix
-    total_docs = len(records)
-    high_risks = sum(1 for r in records if r["risk_level"] == "HIGH")
-    
-    c1, c2 = st.columns(2)
-    c1.metric("Ingested Items", total_docs)
-    c2.metric("High Criticality Flags", high_risks)
-    
-    st.markdown("### 📋 Historic Log File Audits")
-    
-    for row in records:
-        with st.expander(f"📄 {row['filename']} — (Uploaded: {row['upload_date']})"):
-            # Set badge color bases
-            if row['risk_level'] == "HIGH":
-                st.error(f"CRITICALITY RATING: {row['risk_level']}")
-            elif row['risk_level'] == "MEDIUM":
-                st.warning(f"CRITICALITY RATING: {row['risk_level']}")
-            else:
-                st.success(f"CRITICALITY RATING: {row['risk_level']}")
-                
-            try:
-                parsed_json = json.loads(row['extracted_json'])
-                
-                st.markdown("#### **Summary Insights**")
-                st.write(parsed_json.get("summary", "N/A"))
-                
-                col_a, col_b = st.columns(2)
-                with col_a:
-                    st.markdown("**Identified Entities**")
-                    for e in parsed_json.get("entities", []):
-                        st.markdown(f"- {e}")
-                with col_b:
-                    st.markdown("**Vulnerability/Risks Ledger**")
-                    for r in parsed_json.get("risks", []):
-                        st.markdown(f"- {r}")
+    try:
+        with get_db_connection() as conn:
+            # Query documents uploaded by the logged-in user matching indices
+            query = "SELECT doc_id, filename, file_type, uploaded_at FROM documents WHERE user_id = ? ORDER BY doc_id DESC"
+            df = pd.read_sql_query(query, conn, params=(user_id,))
+            
+        if df.empty:
+            st.info("You haven't uploaded any documents yet in this session. Go to the Ingestion Pipeline to upload your first file!")
+        else:
+            # Reformat columns for easy reading
+            df.columns = ["File ID", "Document Name", "File Type", "Date Uploaded"]
+            
+            st.subheader("📁 Your Uploaded Documents History")
+            st.dataframe(df, use_container_width=True)
+            
+            st.markdown("---")
+            
+            # Interactive Inspection Dropdown Menu Frame
+            st.subheader("🔍 Inspect Document Text Content")
+            selected_file = st.selectbox("Select a file from your history to read raw text:", df["Document Name"])
+            
+            if selected_file:
+                with get_db_connection() as conn:
+                    cursor = conn.cursor()
+                    cursor.execute("SELECT raw_text FROM documents WHERE filename = ? AND user_id = ?", (selected_file, user_id))
+                    text_content = cursor.fetchone()
+                    
+                    if text_content:
+                        st.text_area("Extracted Raw Content Paragraph Matrix:", text_content[0], height=250)
+                    else:
+                        st.warning("Could not read text data bytes for the selected document record.")
                         
-                st.markdown("**Supply Chain Relations & Provenance Maps**")
-                for sc in parsed_json.get("supply_chain", []):
-                    st.markdown(f"- {sc}")
-                    
-                st.markdown("**Strategic Insights**")
-                for insight in parsed_json.get("key_insights", []):
-                    st.markdown(f"- {insight}")
-                    
-            except Exception:
-                st.error("Error parsing the structural JSON record matrix for this item.")
+    except Exception as e:
+        st.error(f"Failed to load dashboard data states from unified data ledger: {str(e)}")

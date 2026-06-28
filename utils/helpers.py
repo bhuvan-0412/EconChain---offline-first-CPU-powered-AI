@@ -1,6 +1,7 @@
 def clean_extracted_text(text: str) -> str:
-    """Normalizes whitespace and formats text for LLM consumption."""
+    """Normalizes whitespace and prepares columned newspaper layouts for the LLM."""
     if not text:
         return ""
-    lines = [line.strip() for line in text.splitlines() if line.strip()]
-    return "\n".join(lines)
+    # Remove weird characters and fix line endings
+    lines = [line.strip() for line in text.split("\n") if line.strip()]
+    return " ".join(lines)

@@ -14,4 +14,3 @@ def show_home():
     * **Structured Synthesizer:** Direct engineering transformations output raw text into structural risk arrays.
     """)
     st.info("💡 Please log in or create a new local account via the navigation panel to begin parsing.")
-    

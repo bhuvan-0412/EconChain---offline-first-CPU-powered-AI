@@ -1,0 +1,16 @@
+# Python virtual environments
+venv/
+.venv/
+env/
+
+# Python cache files
+**/__pycache__/
+*.pyc
+
+# Local system database file
+database/econchain.db
+econchain.db
+
+# OS specific files
+.DS_Store
+Thumbs.db
