@@ -2,7 +2,6 @@
 
 ### Offline Economic & Supply Chain Intelligence Platform
 
-![License](https://img.shields.io/badge/License-GPLv3-blue.svg)
 ![Python](https://img.shields.io/badge/Python-3.11+-green.svg)
 ![Offline](https://img.shields.io/badge/Offline-First-success.svg)
 ![CPU](https://img.shields.io/badge/CPU-Only-orange.svg)
@@ -329,6 +328,7 @@ EconChain AI is designed with privacy in mind.
 
 # 📜 License
 
+![License](https://img.shields.io/badge/License-GPLv3-blue.svg)
 This project is licensed under the **GNU General Public License v3.0 (GPL-3.0)**.
 
 ---
