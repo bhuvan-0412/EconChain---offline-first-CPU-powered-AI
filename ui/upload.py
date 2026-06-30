@@ -1,10 +1,10 @@
-import streamlit as st
-from services.pdf_reader import extract_text_from_pdf
-from services.ocr import extract_text_from_image
-from services.llm import analyze_supply_chain_text
-from utils.helpers import clean_extracted_text
-from database.queries import insert_document, insert_extracted_data
 import json
+import streamlit as st
+from database.queries import insert_document, insert_extracted_data
+from services.llm import analyze_supply_chain_text
+from services.ocr import extract_text_from_image
+from services.pdf_reader import extract_text_from_pdf
+from utils.helpers import clean_extracted_text
 
 
 def show_upload():
@@ -51,9 +51,9 @@ def show_upload():
         st.success(f"Ready to scan: {filename}")
 
         st.markdown("#### 🎯 What is inside this file? (Check all that apply)")
-        has_companies = st.checkbox("Company names or brands")
-        has_countries = st.checkbox("Countries, shipping routes, or locations")
-        has_risks = st.checkbox("Business risks, money problems, or delays")
+        st.checkbox("Company names or brands")
+        st.checkbox("Countries, shipping routes, or locations")
+        st.checkbox("Business risks, money problems, or delays")
 
         if st.button("🚀 Start AI Analysis"):
             # Step 1: Read the text
