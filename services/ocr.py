@@ -3,7 +3,8 @@ from PIL import Image
 import io
 
 # Explicitly set the location path
-pytesseract.pytesseract.tesseract_cmd = r'C:\Program Files\Tesseract-OCR\tesseract.exe'
+pytesseract.pytesseract.tesseract_cmd = r"C:\Program Files\Tesseract-OCR\tesseract.exe"
+
 
 def extract_text_from_image(file_bytes) -> str:
     try:

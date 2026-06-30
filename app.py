@@ -8,11 +8,7 @@ from ui.upload import show_upload
 from ui.dashboard import show_dashboard
 
 # Configure core dashboard window framework
-st.set_page_config(
-    page_title="EconChain AI Platform",
-    page_icon="🌐",
-    layout="wide"
-)
+st.set_page_config(page_title="EconChain AI Platform", page_icon="🌐", layout="wide")
 
 # Initialize data context matrices on application load execution
 init_db()
@@ -23,13 +19,19 @@ st.sidebar.title("🌐 EconChain navigation")
 
 if st.session_state["authenticated"]:
     st.sidebar.success(f"Active Session: {st.session_state['username']}")
-    app_mode = st.sidebar.radio("Navigation Workspace Slots", ["Dashboard Workspace", "Upload Ingestion Pipeline"])
+    app_mode = st.sidebar.radio(
+        "Navigation Workspace Slots",
+        ["Dashboard Workspace", "Upload Ingestion Pipeline"],
+    )
     st.sidebar.markdown("---")
     if st.sidebar.button("🚪 Kill Local Session"):
         logout_user_session()
 else:
     st.sidebar.info("Anonymous Node Profile")
-    app_mode = st.sidebar.radio("Navigation Workspace Slots", ["Platform Home", "Secure Access Login", "Register New Identity"])
+    app_mode = st.sidebar.radio(
+        "Navigation Workspace Slots",
+        ["Platform Home", "Secure Access Login", "Register New Identity"],
+    )
 
 # View Execution Routing Router
 if app_mode == "Platform Home":

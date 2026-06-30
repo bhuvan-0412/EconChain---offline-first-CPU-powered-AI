@@ -1,5 +1,6 @@
 import fitz  # PyMuPDF
 
+
 def extract_text_from_pdf(file_bytes) -> str:
     """Extracts raw text content from uploaded PDF documents."""
     text = ""

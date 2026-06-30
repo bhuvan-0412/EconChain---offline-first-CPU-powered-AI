@@ -1,10 +1,11 @@
 from database.db import get_connection
 
+
 def init_db():
     """Initializes the database schema if tables do not exist."""
     with get_connection() as conn:
         cursor = conn.cursor()
-        
+
         # 1. Users Table
         cursor.execute("""
         CREATE TABLE IF NOT EXISTS users (
@@ -18,7 +19,7 @@ def init_db():
             is_active INTEGER DEFAULT 1
         );
         """)
-        
+
         # 2. Documents Table
         cursor.execute("""
         CREATE TABLE IF NOT EXISTS documents (
@@ -31,7 +32,7 @@ def init_db():
             FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
         );
         """)
-        
+
         # 3. Extracted Data Table
         cursor.execute("""
         CREATE TABLE IF NOT EXISTS extracted_data (

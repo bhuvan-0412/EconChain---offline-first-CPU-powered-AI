@@ -3,6 +3,7 @@ import os
 
 DB_PATH = os.path.join(os.path.dirname(os.path.dirname(__file__)), "econchain.db")
 
+
 def get_connection():
     """Establishes and returns a connection to the SQLite database."""
     conn = sqlite3.connect(DB_PATH)

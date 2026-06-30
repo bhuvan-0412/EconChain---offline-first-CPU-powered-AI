@@ -1,5 +1,6 @@
 import streamlit as st
 
+
 def show_home():
     st.title("🌐 EconChain AI")
     st.subheader("Offline Economic & Supply Chain Intelligence Engine")
@@ -13,4 +14,6 @@ def show_home():
     * **Direct Extractor Pipes:** On-the-fly execution of deep layout parsing and optical character recognition.
     * **Structured Synthesizer:** Direct engineering transformations output raw text into structural risk arrays.
     """)
-    st.info("💡 Please log in or create a new local account via the navigation panel to begin parsing.")
+    st.info(
+        "💡 Please log in or create a new local account via the navigation panel to begin parsing."
+    )
