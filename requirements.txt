@@ -1,11 +1,16 @@
 # --- Core Application Dependencies ---
-streamlit==1.32.0
-pypdf==4.2.0
+# streamlit: Multiple CVEs fixed in >=1.54.0
+streamlit>=1.54.0,<2.0.0
+# pypdf: Multiple CVEs fixed in >=6.13.3 (PdfReader/extract_text API unchanged)
+pypdf>=6.13.3,<8.0.0
 pytesseract==0.3.10
 bcrypt==4.1.2
-requests==2.32.3
+# requests: CVEs fixed in >=2.33.0 (API fully backward compatible)
+requests>=2.33.0,<3.0.0
 pandas>=2.0.0
 # --- Secure transitive dependency pins ---
+# pillow: Multiple CVEs fixed in >=12.2.0 (Image.open API unchanged)
+pillow>=12.2.0,<14.0.0
 # cryptography: GHSA-537c-gmf6-5ccf (fixed in 48.0.1)
 cryptography>=48.0.1
 # python-multipart: GHSA-v9pg-7xvm-68hf, GHSA-5rvq-cxj2-64vf, GHSA-6jv3-5f52-599m (fixed in 0.0.31)
