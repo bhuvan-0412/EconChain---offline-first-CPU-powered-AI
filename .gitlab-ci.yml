@@ -1,0 +1,113 @@
+stages:
+  - format
+  - lint
+  - test
+  - coverage
+  - security
+  - dependency_audit
+  - docs
+  - package
+  - docker
+  - pre_commit
+
+# 1. FORMAT STAGE
+black_format:
+  stage: format
+  image: python:3.11-slim
+  script:
+    - pip install black
+    - black . --check --diff
+
+ruff_format:
+  stage: format
+  image: python:3.11-slim
+  script:
+    - pip install ruff
+    - ruff format . --check
+
+# 2. LINT STAGE
+mypy_check:
+  stage: lint
+  image: python:3.11-slim
+  script:
+    - pip install mypy types-requests pandas streamlit
+    - mypy . --ignore-missing-imports
+
+ruff_lint:
+  stage: lint
+  image: python:3.11-slim
+  script:
+    - pip install ruff
+    - ruff check .
+
+# 3. TEST STAGE
+pytest_run:
+  stage: test
+  image: python:3.11-slim
+  script:
+    - pip install -r requirements.txt
+    - pytest
+
+# 4. COVERAGE STAGE
+pytest_coverage:
+  stage: coverage
+  image: python:3.11-slim
+  script:
+    - pip install -r requirements.txt
+    - pytest --cov=. --cov-report=term
+
+# 5. SECURITY STAGE
+bandit_scan:
+  stage: security
+  image: python:3.11-slim
+  script:
+    - pip install bandit
+    - bandit -r . -ll -ii
+
+# 6. DEPENDENCY AUDIT STAGE
+pip_audit:
+  stage: dependency_audit
+  image: python:3.11-slim
+  script:
+    - pip install pip-audit
+    - pip-audit
+
+# 7. DOCS STAGE
+markdown_lint:
+  stage: docs
+  image: python:3.11-slim
+  script:
+    - pip install mdformat
+    - mdformat --check README.md
+
+# 8. PACKAGE STAGE
+build_wheel:
+  stage: package
+  image: python:3.11-slim
+  script:
+    - pip install wheel setuptools
+    - python setup.py bdist_wheel
+  artifacts:
+    paths:
+      - dist/*.whl
+    expire_in: 1 week
+
+# 9. DOCKER STAGE
+docker_build:
+  stage: docker
+  image: docker:24.0.9
+  services:
+    - docker:24.0.9-dind
+  variables:
+    DOCKER_HANDLER: docker:dind
+  script:
+    - echo "Building local deployment image container..."
+    - docker build -t econchain-ai-node:latest .
+
+# 10. PRE-COMMIT STAGE
+pro_commit_checks:
+  stage: pre_commit
+  image: python:3.11-slim
+  script:
+    - pip install pre-commit
+    - pre-commit run --all-files
