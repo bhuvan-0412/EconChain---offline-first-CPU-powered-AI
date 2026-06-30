@@ -333,38 +333,69 @@ This project is licensed under the **GNU General Public License v3.0 (GPL-3.0)**
 
 ______________________________________________________________________
 
-# 🎯 CPU-First & Offline Compliance
+# 🎯 Offline & CPU-First Compliance
 
 This project has been thoroughly audited and is **100% compliant** with the CPU-First Offline AI Hackathon requirements.
 
-### 1. CPU-Only Inference & Local Models
+### 1. Fully Local Execution Stack
 
-- **No GPU/CUDA Dependencies**: There are no references to CUDA (`torch.cuda`, `device="cuda"`) or external GPU-dependent ML runtimes in the application.
-- **Local Inference Engines**:
-  - **Ollama (Qwen 2.5 3B)**: Text analysis is powered by a quantized `qwen2.5:3b` Small Language Model (SLM) running locally via Ollama (built on the `llama.cpp` CPU-optimized execution engine).
-  - **Tesseract OCR**: Image text extraction runs entirely on the host's CPU.
-  - **pypdf**: PDF parsing runs locally without any cloud translation services.
+Everything in EconChain AI runs entirely on the host machine:
 
-### 2. Offline Operation
+- **Inference**: Powered by local [Ollama](https://ollama.com) running the quantized `qwen2.5:3b` Small Language Model (SLM), optimized for CPU-only execution (via `llama.cpp`).
+- **OCR (Optical Character Recognition)**: Powered by `pytesseract` interface linking directly to a local installation of the Tesseract OCR engine.
+- **PDF Parsing**: Powered by `pypdf` which processes document layouts locally.
+- **Database & Storage**: Powered by an isolated local SQLite ledger (`econchain.db`).
 
-- **Setup-Only Internet Use**: Internet access is needed **only once** during initial installation to download:
-  1. Python packages via `pip`.
-  1. The Tesseract OCR engine binary.
-  1. The local model weights via `ollama pull qwen2.5:3b`.
-- **Inference-Time Isolation**: No cloud API keys or external services (e.g. OpenAI, Groq, Gemini API) are used. The app is fully insulated from network latency or disconnects.
+### 2. Zero External Network Requests
 
-### 3. How to Verify Offline
+During normal runtime operations (authentication, document parsing, OCR text extraction, LLM structuring, and history dashboard browsing), **absolutely zero data or network calls leave the local machine**. The application relies exclusively on communicating with the local Ollama API service over a localhost interface (`http://localhost:11434`).
 
-1. Disconnect your machine from the internet (turn off Wi-Fi/unplug ethernet).
-1. Ensure Ollama is running locally:
+### 3. Step-by-Step Offline Verification
+
+To verify the 100% offline nature of EconChain AI:
+
+1. **Disconnect Internet**: Turn off your computer's Wi-Fi or unplug the ethernet cable.
+1. **Start Ollama Locally**: Make sure the local Ollama service is active and the model is loaded:
    ```bash
    ollama run qwen2.5:3b
    ```
-1. Start the platform:
+1. **Boot the Web Platform**: Spin up the Streamlit frontend:
    ```bash
    streamlit run app.py
    ```
-1. Register a local node identity, log in, upload a document, and verify that the AI analysis runs and logs the structured report successfully.
+1. **Run an Extraction**: Open the browser, register a test account, log in, upload a shipping invoice/news document, and start the AI Analysis. Verify that the extraction completes successfully, generates a structured intelligence report, and logs it to the user database—all with no internet access.
+
+______________________________________________________________________
+
+### 3.5 Docker Deployment (Self-Contained Offline Image)
+
+For hosting on cloud platforms (e.g., Render, Railway, Hugging Face Spaces) or for single-command local sandbox execution, the repository includes a self-contained `Dockerfile` that packages both the Streamlit web application and the local Ollama service with the `qwen2.5:3b` model built-in.
+
+#### Resource Requirements
+
+- **CPU**: Multi-core CPU (recommended 2+ cores).
+- **RAM**: Minimum **4 GB RAM** is required to run the `qwen2.5:3b` model (approx. 2 GB) alongside the Streamlit and Tesseract system dependencies.
+- **Disk Space**: The final image size is approx. 3.5 - 4.0 GB due to the embedded model weights.
+
+#### Build the Self-Contained Image
+
+To build the Docker image with the model baked-in, run:
+
+```bash
+docker build -t econchain-ai:latest .
+```
+
+*(Note: During the build process, a temporary Ollama instance is spun up to pull the `qwen2.5:3b` model, meaning this step requires internet access once. The resulting image can run completely offline.)*
+
+#### Run the Container Locally
+
+To run the built container:
+
+```bash
+docker run -p 8501:8501 econchain-ai:latest
+```
+
+After the container starts, open your browser and navigate to `http://localhost:8501` to use the application. The container will automatically boot the Ollama service, verify the model, and launch Streamlit.
 
 ______________________________________________________________________
 

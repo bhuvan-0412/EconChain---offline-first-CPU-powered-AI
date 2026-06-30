@@ -13,6 +13,8 @@ env/
 # Local system database file
 database/econchain.db
 econchain.db
+test_econchain.db
+*.db
 
 # OS specific files
 .DS_Store

@@ -1,7 +1,7 @@
 import streamlit as st
 from services.pdf_reader import extract_text_from_pdf
 from services.ocr import extract_text_from_image
-from services.llm import analyze_supply_chain_text
+from services.llm import analyze_supply_chain_text, check_ollama_status
 from utils.helpers import clean_extracted_text
 from database.queries import insert_document, insert_extracted_data
 import json
@@ -9,6 +9,15 @@ import json
 
 def show_upload():
     st.title("📤 Upload & Analyze Documents")
+
+    # Pre-flight startup check
+    ollama_ok, ollama_err = check_ollama_status()
+    if not ollama_ok:
+        st.error(f"⚠️ Ollama Configuration Issue: {ollama_err}")
+        st.warning(
+            "Please make sure the local Ollama service is running and the correct model is pulled before attempting to analyze files."
+        )
+
     st.markdown("---")
 
     # --- WHAT YOU CAN UPLOAD SECTION ---
@@ -60,6 +69,12 @@ def show_upload():
         _has_risks = st.checkbox("Business risks, money problems, or delays")
 
         if st.button("🚀 Start AI Analysis"):
+            # Check Ollama status before trying to extract
+            ollama_ok, ollama_err = check_ollama_status()
+            if not ollama_ok:
+                st.error(f"Cannot start analysis: {ollama_err}")
+                return
+
             # Step 1: Read the text
             with st.spinner("Reading the text from your file..."):
                 if "pdf" in file_type.lower():
@@ -82,6 +97,16 @@ def show_upload():
                 "AI is analyzing the text (this runs entirely on your computer)..."
             ):
                 structured_analysis = analyze_supply_chain_text(cleaned_text)
+                if structured_analysis.get("_validation_failed"):
+                    st.error(
+                        structured_analysis.get(
+                            "summary",
+                            "Extraction failed due to invalid schema/format returned by the model.",
+                        )
+                    )
+                    with st.expander("🛠️ View Raw Data (JSON)"):
+                        st.json(structured_analysis)
+                    return
                 risk_level = structured_analysis.get("risk_level", "MEDIUM").upper()
 
             # Step 3: Save to Database
@@ -158,7 +183,9 @@ def show_upload():
                 st.write("*No direct connections mentioned.*")
 
             st.markdown("#### 🎯 Recommended Next Steps")
-            insights = structured_analysis.get("key_insights", [])
+            insights = structured_analysis.get(
+                "recommendations", []
+            ) or structured_analysis.get("key_insights", [])
             if insights:
                 for insight in insights:
                     st.markdown(f"💡 *{insight}*")
