@@ -2,11 +2,12 @@ import requests
 import json
 
 OLLAMA_API_URL = "http://localhost:11434/api/generate"
-MODEL_NAME = "qwen2.5:3b"
+MODEL_NAME = "llama3:latest"
+
 
 def analyze_supply_chain_text(text: str) -> dict:
     """Sends normalized text to local Ollama and enforces the complete full-version schema."""
-    
+
     prompt = f"""
     You are an expert economic and supply chain intelligence agent.
     Analyze the text provided below and output a strictly formatted JSON object.
@@ -30,18 +31,19 @@ def analyze_supply_chain_text(text: str) -> dict:
     {text}
     """
 
-    payload = {
-        "model": MODEL_NAME,
-        "prompt": prompt,
-        "stream": False,
-        "format": "json"
-    }
+    payload = {"model": MODEL_NAME, "prompt": prompt, "stream": False, "format": "json"}
 
     try:
         response = requests.post(OLLAMA_API_URL, json=payload, timeout=90)
         if response.status_code == 200:
             return json.loads(response.json().get("response", "{}"))
         else:
-            return {"summary": "Error: Local Ollama instance returned non-200 status.", "risk_level": "HIGH"}
+            return {
+                "summary": "Error: Local Ollama instance returned non-200 status.",
+                "risk_level": "HIGH",
+            }
     except Exception as e:
-        return {"summary": f"Error: Local LLM routing failed ({str(e)}).", "risk_level": "HIGH"}
+        return {
+            "summary": f"Error: Local LLM routing failed ({str(e)}).",
+            "risk_level": "HIGH",
+        }

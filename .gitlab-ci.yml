@@ -1,0 +1,79 @@
+stages:
+  - format
+  - lint
+  - test
+  - coverage
+  - security
+  - dependency_audit
+  - docs
+  - package
+  - docker
+  - pre_commit
+
+default:
+  image: python:3.11-slim
+  before_script:
+    - pip install --upgrade pip
+    - pip install -r requirements.txt -r requirements-dev.txt
+
+format:
+  stage: format
+  script:
+    - black --check --diff .
+    - ruff format --check .
+
+lint:
+  stage: lint
+  script:
+    - mypy . --ignore-missing-imports
+    - ruff check .
+
+test:
+  stage: test
+  script:
+    - pytest
+
+coverage:
+  stage: coverage
+  script:
+    - pytest --cov=. --cov-report=term
+
+security:
+  stage: security
+  script:
+    - bandit -r . -ll -ii
+
+dependency_audit:
+  stage: dependency_audit
+  script:
+    - pip-audit
+
+docs:
+  stage: docs
+  script:
+    - mdformat --check README.md
+
+package:
+  stage: package
+  script:
+    - python setup.py bdist_wheel
+  artifacts:
+    paths:
+      - dist/*.whl
+    expire_in: 1 week
+
+docker:
+  stage: docker
+  image: docker:24.0.9
+  services:
+    - docker:24.0.9-dind
+  variables:
+    DOCKER_TLS_CERTDIR: ""
+  before_script: []  # Overrides default before_script to bypass pip installation
+  script:
+    - docker build -t econchain-ai-node:latest .
+
+pre_commit:
+  stage: pre_commit
+  script:
+    - pre-commit run --all-files

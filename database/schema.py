@@ -1,12 +1,14 @@
 from database.db import get_connection
 
+
 def init_db():
     """Initializes the database schema if tables do not exist."""
     with get_connection() as conn:
         cursor = conn.cursor()
-        
+
         # 1. Users Table
-        cursor.execute("""
+        cursor.execute(
+            """
         CREATE TABLE IF NOT EXISTS users (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
             full_name TEXT NOT NULL,
@@ -17,10 +19,12 @@ def init_db():
             last_login TIMESTAMP,
             is_active INTEGER DEFAULT 1
         );
-        """)
-        
+        """
+        )
+
         # 2. Documents Table
-        cursor.execute("""
+        cursor.execute(
+            """
         CREATE TABLE IF NOT EXISTS documents (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
             user_id INTEGER NOT NULL,
@@ -30,10 +34,12 @@ def init_db():
             upload_date TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
             FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
         );
-        """)
-        
+        """
+        )
+
         # 3. Extracted Data Table
-        cursor.execute("""
+        cursor.execute(
+            """
         CREATE TABLE IF NOT EXISTS extracted_data (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
             user_id INTEGER NOT NULL,
@@ -44,5 +50,6 @@ def init_db():
             FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE,
             FOREIGN KEY (document_id) REFERENCES documents(id) ON DELETE CASCADE
         );
-        """)
+        """
+        )
         conn.commit()

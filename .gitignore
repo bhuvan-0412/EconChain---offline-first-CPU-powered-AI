@@ -2,6 +2,9 @@
 venv/
 .venv/
 env/
+# Environment variables
+.env
+.env.example
 
 # Python cache files
 **/__pycache__/
@@ -14,3 +17,10 @@ econchain.db
 # OS specific files
 .DS_Store
 Thumbs.db
+
+# Build and cache artifacts
+.coverage
+.mypy_cache/
+build/
+dist/
+*.egg-info/
