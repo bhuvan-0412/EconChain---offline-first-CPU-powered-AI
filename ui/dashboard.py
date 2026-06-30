@@ -1,46 +1,66 @@
 import streamlit as st
-import pandas as pd
-from database.schema import get_db_connection
+from database.queries import get_user_history
+import json
 
 def show_dashboard():
-    st.title("📊 Analyst Dashboard Workspace")
-    st.markdown("Review your saved documents and analysis history:")
+    st.title("📊 Dashboard Workspace")
+    st.subheader(f"Analyst Focus: {st.session_state['full_name']}")
     st.markdown("---")
     
-    # Safely pull current active session analytical token index ID
-    user_id = st.session_state.get("user_id", 1)
+    records = get_user_history(st.session_state["user_id"])
+    if not records:
+        st.info("No documents analyzed yet. Go to the Upload page to generate intelligence assets.")
+        return
+        
+    total_docs = len(records)
+    high_risks = sum(1 for r in records if r["risk_level"] == "HIGH")
     
-    try:
-        with get_db_connection() as conn:
-            # Query documents uploaded by the logged-in user matching indices
-            query = "SELECT doc_id, filename, file_type, uploaded_at FROM documents WHERE user_id = ? ORDER BY doc_id DESC"
-            df = pd.read_sql_query(query, conn, params=(user_id,))
+    c1, c2 = st.columns(2)
+    c1.metric("Ingested Items", total_docs)
+    c2.metric("High Criticality Flags", high_risks)
+    
+    # --- 🔍 NEW FULL VERSION LOCAL SEARCH ENGINE ---
+    st.markdown("### 🔍 Filter and Query Local Intelligence Database")
+    search_query = st.text_input("⚡ Quick Search by Keyword (Company, Country, Product, or Risk name):").lower()
+    risk_filter = st.selectbox("Filter by Risk Severity:", ["ALL", "HIGH", "MEDIUM", "LOW"])
+
+    st.markdown("### 📋 Filtered Audit Logs")
+    
+    for row in records:
+        try:
+            parsed_json = json.loads(row['extracted_json'])
+        except Exception:
+            parsed_json = {}
+
+        # Combine text values for standard searching matching logic
+        combined_search_blob = f"{row['filename']} {row['risk_level']} {parsed_json.get('summary','')} " \
+                               f"{' '.join(parsed_json.get('companies',[]))} " \
+                               f"{' '.join(parsed_json.get('countries',[]))} " \
+                               f"{' '.join(parsed_json.get('products',[]))} " \
+                               f"{' '.join(parsed_json.get('risks',[]))}".lower()
+
+        # Filtering logic matching block
+        if search_query and search_query not in combined_search_blob:
+            continue
+        if risk_filter != "ALL" and row['risk_level'] != risk_filter:
+            continue
             
-        if df.empty:
-            st.info("You haven't uploaded any documents yet in this session. Go to the Ingestion Pipeline to upload your first file!")
-        else:
-            # Reformat columns for easy reading
-            df.columns = ["File ID", "Document Name", "File Type", "Date Uploaded"]
+        with st.expander(f"📄 {row['filename']} — (Uploaded: {row['upload_date']})"):
+            if row['risk_level'] == "HIGH": st.error(f"CRITICALITY RATING: {row['risk_level']}")
+            elif row['risk_level'] == "MEDIUM": st.warning(f"CRITICALITY RATING: {row['risk_level']}")
+            else: st.success(f"CRITICALITY RATING: {row['risk_level']}")
+                
+            st.markdown("#### **Summary Insights**")
+            st.write(parsed_json.get("summary", "N/A"))
             
-            st.subheader("📁 Your Uploaded Documents History")
-            st.dataframe(df, use_container_width=True)
-            
-            st.markdown("---")
-            
-            # Interactive Inspection Dropdown Menu Frame
-            st.subheader("🔍 Inspect Document Text Content")
-            selected_file = st.selectbox("Select a file from your history to read raw text:", df["Document Name"])
-            
-            if selected_file:
-                with get_db_connection() as conn:
-                    cursor = conn.cursor()
-                    cursor.execute("SELECT raw_text FROM documents WHERE filename = ? AND user_id = ?", (selected_file, user_id))
-                    text_content = cursor.fetchone()
-                    
-                    if text_content:
-                        st.text_area("Extracted Raw Content Paragraph Matrix:", text_content[0], height=250)
-                    else:
-                        st.warning("Could not read text data bytes for the selected document record.")
-                        
-    except Exception as e:
-        st.error(f"Failed to load dashboard data states from unified data ledger: {str(e)}")
+            col_x, col_y = st.columns(2)
+            with col_x:
+                st.markdown("**Companies Tracked**")
+                for c in parsed_json.get("companies", []): st.markdown(f"- {c}")
+                st.markdown("**Products Tracked**")
+                for p in parsed_json.get("products", []): st.markdown(f"- {p}")
+            with col_y:
+                st.markdown("**Countries Tracked**")
+                for co in parsed_json.get("countries", []): st.markdown(f"- {co}")
+                st.markdown("**Threats Found**")
+                for r in parsed_json.get("risks", []): st.markdown(f"- {r}")

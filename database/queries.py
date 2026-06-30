@@ -1,63 +1,65 @@
-import sqlite3
-import bcrypt
-from database.schema import get_db_connection
+from database.db import get_connection
+from datetime import datetime
 
-def register_user_profile(username, email, raw_password):
-    """Hashes password and inserts a verified user row into the database."""
-    salt = bcrypt.gensalt()
-    hashed = bcrypt.hashpw(raw_password.encode('utf-8'), salt).decode('utf-8')
-    
+# --- USER QUERIES ---
+def create_user(full_name, username, email, password_hash):
     try:
-        with get_db_connection() as conn:
+        with get_connection() as conn:
             cursor = conn.cursor()
-            cursor.execute("""
-                INSERT INTO users (username, email, password_hash)
-                VALUES (?, ?, ?)
-            """, (username.strip(), email.strip(), hashed))
+            cursor.execute(
+                "INSERT INTO users (full_name, username, email, password_hash) VALUES (?, ?, ?, ?)",
+                (full_name, username, email, password_hash)
+            )
             conn.commit()
-            return True, "Account registered successfully!"
-    except sqlite3.IntegrityError as e:
-        if "username" in str(e):
-            return False, "This username is already taken."
-        elif "email" in str(e):
-            return False, "This email address is already registered."
-        return False, "Database integrity conflict."
+            return True
+    except Exception:
+        return False
 
-def authenticate_user_login(username, raw_password):
-    """Checks the database to verify credentials using bcrypt."""
-    with get_db_connection() as conn:
+def get_user_by_username(username):
+    with get_connection() as conn:
         cursor = conn.cursor()
-        cursor.execute("SELECT user_id, username, password_hash FROM users WHERE username = ?", (username.strip(),))
-        record = cursor.fetchone()
-        
-    if not record:
-        return None, "Invalid username."
-        
-    user_id, name, stored_hash = record
-    
-    if bcrypt.checkpw(raw_password.encode('utf-8'), stored_hash.encode('utf-8')):
-        return {"user_id": user_id, "username": name}, "Verification successful."
-    
-    return None, "Incorrect password."
+        cursor.execute("SELECT * FROM users WHERE username = ?", (username,))
+        return cursor.fetchone()
 
-def insert_document(user_id, filename, file_type, raw_text):
-    """Logs raw text data matrix file inputs into the database."""
-    with get_db_connection() as conn:
+def update_last_login(user_id):
+    with get_connection() as conn:
         cursor = conn.cursor()
-        cursor.execute("""
-            INSERT INTO documents (user_id, filename, file_type, raw_text)
-            VALUES (?, ?, ?, ?)
-        """, (user_id, filename, file_type, raw_text))
+        cursor.execute(
+            "UPDATE users SET last_login = ? WHERE id = ?",
+            (datetime.now().strftime("%Y-%m-%d %H:%M:%S"), user_id)
+        )
+        conn.commit()
+
+# --- DOCUMENT & INTELLIGENCE QUERIES ---
+def insert_document(user_id, filename, file_type, extracted_text):
+    with get_connection() as conn:
+        cursor = conn.cursor()
+        cursor.execute(
+            "INSERT INTO documents (user_id, filename, file_type, extracted_text) VALUES (?, ?, ?, ?)",
+            (user_id, filename, file_type, extracted_text)
+        )
         conn.commit()
         return cursor.lastrowid
 
 def insert_extracted_data(user_id, document_id, extracted_json, risk_level):
-    """Saves structured analysis data into the ledger database."""
-    with get_db_connection() as conn:
+    with get_connection() as conn:
         cursor = conn.cursor()
-        cursor.execute("""
-            INSERT INTO extracted_data (user_id, document_id, extracted_json, risk_status)
-            VALUES (?, ?, ?, ?)
-        """, (user_id, document_id, extracted_json, risk_level))
+        cursor.execute(
+            "INSERT INTO extracted_data (user_id, document_id, extracted_json, risk_level) VALUES (?, ?, ?, ?)",
+            (user_id, document_id, extracted_json, risk_level)
+        )
         conn.commit()
         return cursor.lastrowid
+
+def get_user_history(user_id):
+    with get_connection() as conn:
+        cursor = conn.cursor()
+        cursor.execute("""
+            SELECT d.id as doc_id, d.filename, d.file_type, d.upload_date, 
+                   e.extracted_json, e.risk_level, e.id as ext_id
+            FROM documents d
+            LEFT JOIN extracted_data e ON d.id = e.document_id
+            WHERE d.user_id = ?
+            ORDER BY d.upload_date DESC
+        """, (user_id,))
+        return cursor.fetchall()

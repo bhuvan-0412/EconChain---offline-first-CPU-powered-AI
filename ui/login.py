@@ -11,10 +11,6 @@ def show_login():
         submit = st.form_submit_button("Verify & Open Workspace")
         
         if submit:
-            if not username.strip() or not password.strip():
-                st.error("Username and password fields cannot be left blank.")
-                return
-
             success, msg = process_login(username, password)
             if success:
                 st.success(msg)

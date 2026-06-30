@@ -1,17 +1,14 @@
-import streamlit as st
-from database.queries import authenticate_user_login
+import bcrypt
+from database.queries import get_user_by_username, update_last_login
+from auth.session import login_user_session
+
+def verify_password(password: str, hashed: str) -> bool:
+    return bcrypt.checkpw(password.encode('utf-8'), hashed.encode('utf-8'))
 
 def process_login(username, password):
-    """Bridges the login UI with the updated database validation queries."""
-    if not username.strip() or not password.strip():
-        return False, "Username and password fields cannot be left blank."
-        
-    user_data, message = authenticate_user_login(username, password)
-    
-    if user_data:
-        st.session_state["authenticated"] = True
-        st.session_state["username"] = user_data["username"]
-        st.session_state["user_id"] = user_data["user_id"]
-        return True, f"Welcome back, {user_data['username']}!"
-        
-    return False, message
+    user = get_user_by_username(username)
+    if user and verify_password(password, user["password_hash"]):
+        update_last_login(user["id"])
+        login_user_session(user)
+        return True, "Login successful."
+    return False, "Invalid username or password."
