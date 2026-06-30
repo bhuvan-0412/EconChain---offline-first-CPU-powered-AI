@@ -13,7 +13,7 @@ variables:
 default:
   image: python:3.11-slim
   before_script:
-    - python -m pip install --upgrade pip
+    - python -m pip install "pip>=26.1.2"
     - python -m pip install -r requirements.txt -r requirements-dev.txt
   cache:
     key: "$CI_COMMIT_REF_SLUG"
@@ -75,7 +75,8 @@ security:
 dependency_audit:
   stage: security
   script:
-    - python -m pip_audit
+    # Audit only the packages installed from project requirements, not system-wide global tools
+    - python -m pip_audit -r requirements.txt -r requirements-dev.txt
   allow_failure: true
 
 docs:

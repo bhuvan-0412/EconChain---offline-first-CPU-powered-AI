@@ -9,7 +9,7 @@ setup(
         "pypdf==4.2.0",
         "pytesseract==0.3.10",
         "bcrypt==4.1.2",
-        "requests==2.31.0",
+        "requests==2.32.3",
         "pandas>=2.0.0",
     ],
 )
