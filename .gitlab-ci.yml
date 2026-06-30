@@ -13,8 +13,8 @@ stages:
 default:
   image: python:3.11-slim
   before_script:
-    - pip install --upgrade pip
-    - pip install -r requirements.txt -r requirements-dev.txt
+    - python -m pip install --upgrade pip
+    - python -m pip install -r requirements.txt -r requirements-dev.txt
 
 format:
   stage: format
