@@ -41,11 +41,11 @@ def show_dashboard():
 
         # Combine text values for standard searching matching logic
         combined_search_blob = (
-            f"{row['filename']} {row['risk_level']} {parsed_json.get('summary','')} "
-            f"{' '.join(parsed_json.get('companies',[]))} "
-            f"{' '.join(parsed_json.get('countries',[]))} "
-            f"{' '.join(parsed_json.get('products',[]))} "
-            f"{' '.join(parsed_json.get('risks',[]))}".lower()
+            f"{row['filename']} {row['risk_level']} {parsed_json.get('summary', '')} "
+            f"{' '.join(parsed_json.get('companies', []))} "
+            f"{' '.join(parsed_json.get('countries', []))} "
+            f"{' '.join(parsed_json.get('products', []))} "
+            f"{' '.join(parsed_json.get('risks', []))}".lower()
         )
 
         # Filtering logic matching block

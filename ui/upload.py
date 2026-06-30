@@ -64,9 +64,9 @@ def show_upload():
         st.success(f"Ready to scan: {filename}")
 
         st.markdown("#### 🎯 What is inside this file? (Check all that apply)")
-        _has_companies = st.checkbox("Company names or brands")
-        _has_countries = st.checkbox("Countries, shipping routes, or locations")
-        _has_risks = st.checkbox("Business risks, money problems, or delays")
+        st.checkbox("Company names or brands")
+        st.checkbox("Countries, shipping routes, or locations")
+        st.checkbox("Business risks, money problems, or delays")
 
         if st.button("🚀 Start AI Analysis"):
             # Check Ollama status before trying to extract
