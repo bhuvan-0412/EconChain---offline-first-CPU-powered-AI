@@ -25,4 +25,7 @@ Thumbs.db
 .mypy_cache/
 build/
 dist/
-*.egg-info/
+*.egg-info/
+report.xml
+coverage.xml
+.pip-cache/

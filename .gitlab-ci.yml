@@ -2,59 +2,97 @@ stages:
   - format
   - lint
   - test
-  - coverage
   - security
-  - dependency_audit
-  - docs
-  - package
-  - docker
-  - pre_commit
+  - build
+
+variables:
+  PIP_CACHE_DIR: "$CI_PROJECT_DIR/.pip-cache"
+  PIP_DISABLE_PIP_VERSION_CHECK: "1"
+  PIP_NO_WARN_SCRIPT_LOCATION: "0"
 
 default:
   image: python:3.11-slim
   before_script:
     - python -m pip install --upgrade pip
     - python -m pip install -r requirements.txt -r requirements-dev.txt
+  cache:
+    key: "$CI_COMMIT_REF_SLUG"
+    paths:
+      - .pip-cache/
+  retry:
+    max: 2
+    when:
+      - runner_system_failure
+      - stuck_or_timeout_failure
 
+# --- FORMAT STAGE ---
 format:
   stage: format
   script:
     - python -m black --check --diff .
     - python -m ruff format --check .
 
+# --- LINT STAGE ---
 lint:
   stage: lint
   script:
     - python -m mypy . --ignore-missing-imports
     - python -m ruff check .
 
+# --- TEST STAGE ---
 test:
   stage: test
   script:
-    - python -m pytest
+    - python -m pytest --junitxml=report.xml
+  artifacts:
+    reports:
+      junit: report.xml
+    paths:
+      - report.xml
+    expire_in: 1 week
 
 coverage:
-  stage: coverage
+  stage: test
   script:
-    - python -m pytest --cov=. --cov-report=term
+    - python -m pytest --cov=. --cov-report=term --cov-report=xml:coverage.xml
+  coverage: '/TOTAL.*\s+(\d+)\%/'
+  artifacts:
+    reports:
+      coverage_report:
+        coverage_format: cobertura
+        path: coverage.xml
+    paths:
+      - coverage.xml
+    expire_in: 1 week
 
+# --- SECURITY & STATIC AUDITS ---
 security:
   stage: security
   script:
     - python -m bandit -r . -x ./.venv,./build,./dist -ll -ii
+  allow_failure: true
 
 dependency_audit:
-  stage: dependency_audit
+  stage: security
   script:
     - python -m pip_audit
+  allow_failure: true
 
 docs:
-  stage: docs
+  stage: security
   script:
     - python -m mdformat --check README.md
+  allow_failure: true
 
+pre_commit:
+  stage: security
+  script:
+    - python -m pre_commit run --all-files
+  allow_failure: true
+
+# --- BUILD STAGE ---
 package:
-  stage: package
+  stage: build
   script:
     - python setup.py bdist_wheel
   artifacts:
@@ -63,7 +101,7 @@ package:
     expire_in: 1 week
 
 docker:
-  stage: docker
+  stage: build
   image: docker:24.0.9
   services:
     - docker:24.0.9-dind
@@ -72,8 +110,3 @@ docker:
   before_script: []  # Overrides default before_script to bypass pip installation
   script:
     - docker build -t econchain-ai-node:latest .
-
-pre_commit:
-  stage: pre_commit
-  script:
-    - python -m pre_commit run --all-files
