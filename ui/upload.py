@@ -20,19 +20,23 @@ def show_upload():
     col1, col2 = st.columns(2)
     with col1:
         with st.expander("📄 Text Documents (PDF)", expanded=True):
-            st.markdown("""
+            st.markdown(
+                """
             * **Company Risk Reports:** Reports that talk about business problems, shortages, or factory issues.
             * **Logistics & Shipping Guides:** Manuals on how goods are sent from one country to another.
             * **Economic & Trade News:** Articles or reports about new taxes, tariffs, or port delays.
-            """)
+            """
+            )
 
     with col2:
         with st.expander("🖼️ Images of Documents (PNG, JPG)", expanded=True):
-            st.markdown("""
+            st.markdown(
+                """
             * **Shipping Receipts & Bills:** Clear pictures of shipping forms showing who sent what.
             * **Customs Forms:** Papers that show where products came from and where they are going.
             * **Invoices & Store Receipts:** Lists of orders, items, prices, and seller names.
-            """)
+            """
+            )
 
     st.markdown("---")
 
