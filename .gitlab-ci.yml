@@ -19,39 +19,39 @@ default:
 format:
   stage: format
   script:
-    - black --check --diff .
-    - ruff format --check .
+    - python -m black --check --diff .
+    - python -m ruff format --check .
 
 lint:
   stage: lint
   script:
-    - mypy . --ignore-missing-imports
-    - ruff check .
+    - python -m mypy . --ignore-missing-imports
+    - python -m ruff check .
 
 test:
   stage: test
   script:
-    - pytest
+    - python -m pytest
 
 coverage:
   stage: coverage
   script:
-    - pytest --cov=. --cov-report=term
+    - python -m pytest --cov=. --cov-report=term
 
 security:
   stage: security
   script:
-    - bandit -r . -ll -ii
+    - python -m bandit -r . -x ./.venv,./build,./dist -ll -ii
 
 dependency_audit:
   stage: dependency_audit
   script:
-    - pip-audit
+    - python -m pip_audit
 
 docs:
   stage: docs
   script:
-    - mdformat --check README.md
+    - python -m mdformat --check README.md
 
 package:
   stage: package
@@ -76,4 +76,4 @@ docker:
 pre_commit:
   stage: pre_commit
   script:
-    - pre-commit run --all-files
+    - python -m pre_commit run --all-files
