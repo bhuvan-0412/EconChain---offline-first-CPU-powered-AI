@@ -1,11 +1,16 @@
 import pytest
 import os
-import streamlit as st
 import database.db
 from database.schema import init_db
 from database.queries import create_user, get_user_by_username
 from auth.register import process_registration
 from auth.login import process_login
+from auth.session import (
+    set_session_provider,
+    get_session_provider,
+    InMemorySessionProvider,
+    StreamlitSessionProvider,
+)
 
 TEST_DB_PATH = os.path.join(
     os.path.dirname(os.path.dirname(__file__)), "test_econchain.db"
@@ -14,9 +19,9 @@ TEST_DB_PATH = os.path.join(
 
 @pytest.fixture(autouse=True)
 def setup_test_db():
-    # Mock streamlit session state for unit testing outside Streamlit runtime
-    if not (hasattr(st, "runtime") and st.runtime.exists()):
-        st.session_state = {}
+    # Set up in-memory session provider to isolate tests from Streamlit runtime
+    test_session = InMemorySessionProvider()
+    set_session_provider(test_session)
 
     # Override database path
     original_db_path = database.db.DB_PATH
@@ -49,6 +54,8 @@ def setup_test_db():
             pass
 
     database.db.DB_PATH = original_db_path
+    # Restore the production Streamlit session provider
+    set_session_provider(StreamlitSessionProvider())
 
 
 def test_create_user_success():
@@ -138,15 +145,16 @@ def test_auth_process_registration():
 
 
 def test_auth_process_login():
+    provider = get_session_provider()
     # Ensure session state variables are present so process_login doesn't fail on successful paths
-    if "authenticated" not in st.session_state:
-        st.session_state["authenticated"] = False
-    if "user_id" not in st.session_state:
-        st.session_state["user_id"] = None
-    if "username" not in st.session_state:
-        st.session_state["username"] = None
-    if "full_name" not in st.session_state:
-        st.session_state["full_name"] = None
+    if "authenticated" not in provider:
+        provider["authenticated"] = False
+    if "user_id" not in provider:
+        provider["user_id"] = None
+    if "username" not in provider:
+        provider["username"] = None
+    if "full_name" not in provider:
+        provider["full_name"] = None
 
     # Register a user for login testing
     reg_success, _ = process_registration(
@@ -171,6 +179,6 @@ def test_auth_process_login():
     success, message = process_login("login_test", "correctpassword")
     assert success is True
     assert "successful" in message.lower()
-    assert st.session_state["authenticated"] is True
-    assert st.session_state["username"] == "login_test"
-    assert st.session_state["full_name"] == "Login Test User"
+    assert provider["authenticated"] is True
+    assert provider["username"] == "login_test"
+    assert provider["full_name"] == "Login Test User"
