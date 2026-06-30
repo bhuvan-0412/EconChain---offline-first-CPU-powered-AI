@@ -8,12 +8,12 @@ repos:
         types: [python]
       - id: ruff-format
         name: ruff format
-        entry: python -m ruff format --check
+        entry: python -m ruff format --check --no-cache
         language: system
         types: [python]
       - id: ruff-check
         name: ruff check
-        entry: python -m ruff check
+        entry: python -m ruff check --no-cache
         language: system
         types: [python]
       - id: mypy

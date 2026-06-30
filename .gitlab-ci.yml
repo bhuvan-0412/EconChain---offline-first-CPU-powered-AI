@@ -87,9 +87,13 @@ docs:
 
 pre_commit:
   stage: security
+  before_script:
+    - python -m pip install "pip>=26.1.2"
+    - python -m pip install -r requirements.txt -r requirements-dev.txt
+    - apt-get update && apt-get install -y git
+    - git config --global --add safe.directory "$CI_PROJECT_DIR"
   script:
     - python -m pre_commit run --all-files
-  allow_failure: true
 
 # --- BUILD STAGE ---
 package:
