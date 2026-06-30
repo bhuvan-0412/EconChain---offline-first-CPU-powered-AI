@@ -107,11 +107,12 @@ package:
 
 docker:
   stage: build
-  image: docker:24.0.9
-  services:
-    - docker:24.0.9-dind
-  variables:
-    DOCKER_TLS_CERTDIR: ""
+  image:
+    name: gcr.io/kaniko-project/executor:v1.14.0-debug
+    entrypoint: [""]
   before_script: []  # Overrides default before_script to bypass pip installation
   script:
-    - docker build -t econchain-ai-node:latest .
+    - /kaniko/executor
+      --context "${CI_PROJECT_DIR}"
+      --dockerfile "${CI_PROJECT_DIR}/Dockerfile"
+      --no-push
