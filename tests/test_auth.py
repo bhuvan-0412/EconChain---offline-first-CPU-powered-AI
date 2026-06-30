@@ -14,6 +14,10 @@ TEST_DB_PATH = os.path.join(
 
 @pytest.fixture(autouse=True)
 def setup_test_db():
+    # Mock streamlit session state for unit testing outside Streamlit runtime
+    if not (hasattr(st, "runtime") and st.runtime.exists()):
+        st.session_state = {}
+
     # Override database path
     original_db_path = database.db.DB_PATH
     database.db.DB_PATH = TEST_DB_PATH
