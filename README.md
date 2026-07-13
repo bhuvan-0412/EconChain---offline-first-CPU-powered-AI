@@ -8,6 +8,39 @@
 
 ______________________________________________________________________
 
+## How to Run Locally
+
+Prerequisites: Python 3.12+, [llama.cpp](https://github.com/ggerganov/llama.cpp) installed (provides `llama-server`)
+
+**Model:** Download a GGUF model (e.g. `meta-llama-3.1-8b.Q4_K_M.gguf` or `qwen2.5-3b.Q4_K_M.gguf`) and place it on your machine.
+
+```bash
+# 1. Clone and enter the repo
+cd /path/to/EconChain
+
+# 2. Create and activate virtual environment
+python3.12 -m venv .venv
+# Windows:
+.venv\Scripts\activate
+# Linux/Mac:
+source .venv/bin/activate
+
+# 3. Install dependencies
+pip install -r requirements.txt
+
+# 4. Start the LLM server (llama-server from llama.cpp)
+llama-server -m /path/to/your-model.gguf --port 8080 --host 127.0.0.1 -c 2048 -n 512
+
+# 5. In a second terminal, start the Streamlit app
+streamlit run app.py --server.headless true
+```
+
+Open http://localhost:8501 in your browser.
+
+> **Note:** The LLM server (`llama-server`) must be running on port 8080 **before** uploading documents. The app shows a warning on the Upload page if the server is unreachable.
+
+______________________________________________________________________
+
 # 📖 Overview
 
 **EconChain AI** is an **offline-first, CPU-powered AI application** that transforms unstructured economic and supply chain documents into structured, actionable business intelligence.

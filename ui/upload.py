@@ -13,9 +13,10 @@ def show_upload():
     # Pre-flight startup check
     ollama_ok, ollama_err = check_ollama_status()
     if not ollama_ok:
-        st.error(f"⚠️ Ollama Configuration Issue: {ollama_err}")
+        st.error(f"⚠️ AI Server Unavailable: {ollama_err}")
         st.warning(
-            "Please make sure the local Ollama service is running and the correct model is pulled before attempting to analyze files."
+            "Please make sure the local AI server (llama-server) is running before attempting to analyze files. "
+            "See the README for startup instructions."
         )
 
     st.markdown("---")
@@ -60,12 +61,12 @@ def show_upload():
         st.success(f"Ready to scan: {filename}")
 
         st.markdown("#### 🎯 What is inside this file? (Check all that apply)")
-        st.checkbox("Company names or brands")
-        st.checkbox("Countries, shipping routes, or locations")
-        st.checkbox("Business risks, money problems, or delays")
+        st.checkbox("Company names or brands", key="cb_companies")
+        st.checkbox("Countries, shipping routes, or locations", key="cb_countries")
+        st.checkbox("Business risks, money problems, or delays", key="cb_risks")
 
         if st.button("🚀 Start AI Analysis"):
-            # Check Ollama status before trying to extract
+            # Verify AI server is still reachable before sending the document
             ollama_ok, ollama_err = check_ollama_status()
             if not ollama_ok:
                 st.error(f"Cannot start analysis: {ollama_err}")

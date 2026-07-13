@@ -2,9 +2,8 @@
 venv/
 .venv/
 env/
-# Environment variables
+# Environment variables - only ignore the real .env, not the example template
 .env
-.env.example
 
 # Python cache files
 **/__pycache__/
@@ -14,7 +13,11 @@ env/
 database/econchain.db
 econchain.db
 test_econchain.db
+regression_test.db
 *.db
+
+# Test and demo files
+test_supply_chain.pdf
 
 # OS specific files
 .DS_Store

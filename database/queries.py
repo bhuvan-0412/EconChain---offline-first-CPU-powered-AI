@@ -1,42 +1,68 @@
+"""Database query functions for EconChain AI.
+
+All functions open a connection, execute their query, and explicitly close the
+connection to avoid leaking file descriptors under Streamlit's concurrent rerun model.
+"""
+
 from database.db import get_connection
 from datetime import datetime
 
 
-# --- USER QUERIES ---
-def create_user(full_name, username, email, password_hash):
+# ---------------------------------------------------------------------------
+# User queries
+# ---------------------------------------------------------------------------
+
+def create_user(full_name: str, username: str, email: str, password_hash: str) -> bool:
+    """Insert a new user. Returns True on success, False if username/email already exists."""
+    conn = get_connection()
     try:
-        with get_connection() as conn:
-            cursor = conn.cursor()
-            cursor.execute(
-                "INSERT INTO users (full_name, username, email, password_hash) VALUES (?, ?, ?, ?)",
-                (full_name, username, email, password_hash),
-            )
-            conn.commit()
-            return True
+        cursor = conn.cursor()
+        cursor.execute(
+            "INSERT INTO users (full_name, username, email, password_hash) VALUES (?, ?, ?, ?)",
+            (full_name, username, email, password_hash),
+        )
+        conn.commit()
+        return True
     except Exception:
+        conn.rollback()
         return False
+    finally:
+        conn.close()
 
 
-def get_user_by_username(username):
-    with get_connection() as conn:
+def get_user_by_username(username: str):
+    """Return the user row for the given username, or None if not found."""
+    conn = get_connection()
+    try:
         cursor = conn.cursor()
         cursor.execute("SELECT * FROM users WHERE username = ?", (username,))
         return cursor.fetchone()
+    finally:
+        conn.close()
 
 
-def update_last_login(user_id):
-    with get_connection() as conn:
+def update_last_login(user_id: int) -> None:
+    """Update the last_login timestamp for the given user."""
+    conn = get_connection()
+    try:
         cursor = conn.cursor()
         cursor.execute(
             "UPDATE users SET last_login = ? WHERE id = ?",
             (datetime.now().strftime("%Y-%m-%d %H:%M:%S"), user_id),
         )
         conn.commit()
+    finally:
+        conn.close()
 
 
-# --- DOCUMENT & INTELLIGENCE QUERIES ---
-def insert_document(user_id, filename, file_type, extracted_text):
-    with get_connection() as conn:
+# ---------------------------------------------------------------------------
+# Document & intelligence queries
+# ---------------------------------------------------------------------------
+
+def insert_document(user_id: int, filename: str, file_type: str, extracted_text: str) -> int:
+    """Insert a document record and return its new primary key."""
+    conn = get_connection()
+    try:
         cursor = conn.cursor()
         cursor.execute(
             "INSERT INTO documents (user_id, filename, file_type, extracted_text) VALUES (?, ?, ?, ?)",
@@ -44,31 +70,50 @@ def insert_document(user_id, filename, file_type, extracted_text):
         )
         conn.commit()
         return cursor.lastrowid
+    finally:
+        conn.close()
 
 
-def insert_extracted_data(user_id, document_id, extracted_json, risk_level):
-    with get_connection() as conn:
+def insert_extracted_data(
+    user_id: int, document_id: int, extracted_json: str, risk_level: str
+) -> int:
+    """Insert an extracted-data record and return its new primary key."""
+    conn = get_connection()
+    try:
         cursor = conn.cursor()
         cursor.execute(
-            "INSERT INTO extracted_data (user_id, document_id, extracted_json, risk_level) VALUES (?, ?, ?, ?)",
+            "INSERT INTO extracted_data (user_id, document_id, extracted_json, risk_level) "
+            "VALUES (?, ?, ?, ?)",
             (user_id, document_id, extracted_json, risk_level),
         )
         conn.commit()
         return cursor.lastrowid
+    finally:
+        conn.close()
 
 
-def get_user_history(user_id):
-    with get_connection() as conn:
+def get_user_history(user_id: int) -> list:
+    """Return all documents (with extracted data) uploaded by a user, newest first."""
+    conn = get_connection()
+    try:
         cursor = conn.cursor()
         cursor.execute(
             """
-            SELECT d.id as doc_id, d.filename, d.file_type, d.upload_date, 
-                   e.extracted_json, e.risk_level, e.id as ext_id
+            SELECT
+                d.id          AS doc_id,
+                d.filename,
+                d.file_type,
+                d.upload_date,
+                e.extracted_json,
+                e.risk_level,
+                e.id          AS ext_id
             FROM documents d
             LEFT JOIN extracted_data e ON d.id = e.document_id
             WHERE d.user_id = ?
             ORDER BY d.upload_date DESC
-        """,
+            """,
             (user_id,),
         )
         return cursor.fetchall()
+    finally:
+        conn.close()

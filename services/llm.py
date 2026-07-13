@@ -1,150 +1,416 @@
-import requests
-import json
-import os
+"""LLM integration for EconChain AI.
 
-OLLAMA_BASE_URL = os.getenv("OLLAMA_HOST", "http://localhost:11434")
-OLLAMA_API_URL = f"{OLLAMA_BASE_URL}/api/generate"
-MODEL_NAME = "qwen2.5:3b"
+Uses a local llama-server (llama.cpp) instance exposing an OpenAI-compatible
+/v1/chat/completions endpoint. No cloud APIs. Fully CPU-capable.
+
+Environment variables:
+    LLAMA_SERVER_URL  - Base URL for llama-server (default: http://127.0.0.1:8080)
+"""
+
+import json
+import logging
+import os
+import re
+
+import requests
+
+logger = logging.getLogger(__name__)
+
+# llama-server (llama.cpp) - OpenAI-compatible API on port 8080
+LLAMA_SERVER_URL: str = os.getenv("LLAMA_SERVER_URL", "http://127.0.0.1:8080")
+LLAMA_HEALTH_URL: str = f"{LLAMA_SERVER_URL}/health"
+LLAMA_COMPLETION_URL: str = f"{LLAMA_SERVER_URL}/v1/chat/completions"
+
+# Human-readable model identifier shown in UI/README
+MODEL_NAME: str = "meta-llama-3.1-8b (llama.cpp)"
+
+# Keys that every valid analysis result must contain
+_REQUIRED_KEYS: list[str] = [
+    "summary",
+    "entities",
+    "countries",
+    "companies",
+    "products",
+    "economic_indicators",
+    "supply_chain",
+    "risks",
+    "recommendations",
+    "risk_level",
+]
+_LIST_KEYS: list[str] = [k for k in _REQUIRED_KEYS if k not in ("summary", "risk_level")]
+_VALID_RISK_LEVELS: set[str] = {"LOW", "MEDIUM", "HIGH"}
 
 
 def check_ollama_status() -> tuple[bool, str]:
-    """Pings the local Ollama API to verify it is running and that qwen2.5:3b is pulled."""
-    tags_url = f"{OLLAMA_BASE_URL}/api/tags"
+    """Check whether the local llama-server is reachable and healthy.
+
+    Returns:
+        (True, "")  if the server is up and ready.
+        (False, reason)  if the server is down or unhealthy.
+
+    Note: The function is named check_ollama_status for backward compatibility
+    with callers in ui/upload.py.
+    """
     try:
-        response = requests.get(tags_url, timeout=5)
-        if response.status_code != 200:
-            return (
-                False,
-                f"Ollama returned status code {response.status_code}. Please make sure Ollama is healthy.",
-            )
-
-        data = response.json()
-        models = data.get("models", [])
-        model_names = [m.get("name") for m in models if m.get("name")]
-
-        target_model = MODEL_NAME
-        if not any(
-            target_model == name
-            or name.startswith(target_model + ":")
-            or name.startswith(target_model)
-            for name in model_names
-        ):
-            return (
-                False,
-                f"Model '{target_model}' is not pulled locally. Please run 'ollama pull {target_model}' in your terminal.",
-            )
-
-        return True, ""
-    except requests.exceptions.RequestException as e:
+        response = requests.get(LLAMA_HEALTH_URL, timeout=5)
+        if response.status_code == 200:
+            return True, ""
+        if response.status_code == 503:
+            # Server is starting up / loading model — treat as available
+            return True, ""
         return (
             False,
-            f"Could not connect to Ollama at {tags_url}. Is Ollama running? (Error: {str(e)})",
+            f"AI server responded with status {response.status_code}. "
+            "It may still be loading the model — wait a moment and try again.",
         )
+    except requests.exceptions.ConnectionError:
+        return (
+            False,
+            f"Cannot reach AI server at {LLAMA_SERVER_URL}. "
+            "Start llama-server with: llama-server -m <model.gguf> --port 8080",
+        )
+    except requests.exceptions.Timeout:
+        return (
+            False,
+            f"AI server at {LLAMA_SERVER_URL} timed out. It may be overloaded.",
+        )
+    except requests.exceptions.RequestException as exc:
+        return (False, f"AI server connection error: {exc}")
 
 
 def validate_analysis_schema(data: dict) -> bool:
-    """Validates that the dictionary matches the expected JSON structure and types."""
-    expected_keys = [
-        "summary",
-        "entities",
-        "countries",
-        "companies",
-        "products",
-        "economic_indicators",
-        "supply_chain",
-        "risks",
-        "recommendations",
-        "risk_level",
-    ]
-    # Check that all keys exist
-    for key in expected_keys:
+    """Validate and normalise an analysis result dict in-place.
+
+    Applies type coercion (str → list for list fields, uppercase for risk_level)
+    and populates missing keys with defaults so minor model deviations
+    are auto-corrected rather than rejected.
+
+    Returns True if the dict can be accepted after normalisation, False otherwise.
+    """
+    if not isinstance(data, dict):
+        return False
+
+    # Ensure all required keys are present, initialize defaults for missing ones
+    for key in _REQUIRED_KEYS:
         if key not in data:
-            return False
+            logger.warning("validate_analysis_schema: missing key %r, initializing default", key)
+            if key in _LIST_KEYS:
+                data[key] = []
+            elif key == "summary":
+                data[key] = "No summary generated by the model."
+            elif key == "risk_level":
+                data[key] = "MEDIUM"
+            else:
+                data[key] = ""
 
-    # Check list types
-    list_keys = [
-        "entities",
-        "countries",
-        "companies",
-        "products",
-        "economic_indicators",
-        "supply_chain",
-        "risks",
-        "recommendations",
-    ]
-    for key in list_keys:
-        if not isinstance(data[key], list):
-            return False
+    # Coerce list fields: model sometimes returns a string instead of ["item"]
+    for key in _LIST_KEYS:
+        val = data[key]
+        if isinstance(val, list):
+            # Clean up elements: ensure all are strings
+            data[key] = [str(x).strip() for x in val if x is not None]
+            continue
+        if isinstance(val, str):
+            data[key] = [val.strip()] if val.strip() else []
+        elif val is None:
+            data[key] = []
+        else:
+            # If it's some other scalar, convert to string list
+            data[key] = [str(val).strip()]
 
-    # Check string types
-    if not isinstance(data["summary"], str):
-        return False
+    # Ensure summary is a non-empty string
+    if "summary" not in data or not isinstance(data["summary"], str) or not data["summary"].strip():
+        data["summary"] = "No summary generated by the model."
+    else:
+        data["summary"] = data["summary"].strip()
 
-    if not isinstance(data["risk_level"], str):
-        return False
+    # Normalise risk_level → one of LOW / MEDIUM / HIGH
+    raw_rl = data.get("risk_level", "MEDIUM")
+    if not isinstance(raw_rl, str):
+        data["risk_level"] = "MEDIUM"
+    else:
+        upper = raw_rl.upper().strip()
+        if upper in _VALID_RISK_LEVELS:
+            data["risk_level"] = upper
+        else:
+            # Try substring match (e.g. "Risk Level: HIGH")
+            matched = next(
+                (lvl for lvl in ("HIGH", "MEDIUM", "LOW") if lvl in upper), None
+            )
+            data["risk_level"] = matched if matched else "MEDIUM"
 
-    if data["risk_level"].upper() not in ["LOW", "MEDIUM", "HIGH"]:
-        return False
+    # Restrict data to exactly the required keys
+    keys_to_remove = [k for k in data.keys() if k not in _REQUIRED_KEYS]
+    for k in keys_to_remove:
+        del data[k]
 
     return True
 
 
-def analyze_supply_chain_text(text: str) -> dict:
-    """Sends normalized text to local Ollama and enforces the complete full-version schema."""
+def _repair_truncated_json(json_str: str) -> str:
+    """Attempt to repair truncated JSON by balancing braces and brackets.
 
+    Removes trailing incomplete keys/values and appends required closing tokens.
+    """
+    json_str = json_str.strip()
+    if not json_str:
+        return ""
+
+    in_string = False
+    escape = False
+    stack = []
+    clean_chars = []
+
+    # Scan and keep track of structure
+    for char in json_str:
+        if escape:
+            clean_chars.append(char)
+            escape = False
+            continue
+        if char == '\\':
+            clean_chars.append(char)
+            if in_string:
+                escape = True
+            continue
+        if char == '"':
+            clean_chars.append(char)
+            in_string = not in_string
+            continue
+        if in_string:
+            clean_chars.append(char)
+            continue
+
+        if char == '{':
+            stack.append('}')
+            clean_chars.append(char)
+        elif char == '[':
+            stack.append(']')
+            clean_chars.append(char)
+        elif char == '}':
+            if stack and stack[-1] == '}':
+                stack.pop()
+            clean_chars.append(char)
+        elif char == ']':
+            if stack and stack[-1] == ']':
+                stack.pop()
+            clean_chars.append(char)
+        else:
+            clean_chars.append(char)
+
+    # If we ended inside a string, close the string
+    if in_string:
+        clean_chars.append('"')
+
+    rebuilt = "".join(clean_chars).strip()
+
+    # If there is a trailing comma or colon, remove it
+    rebuilt = re.sub(r'[:,\s]+$', '', rebuilt)
+
+    # Now close any unclosed structures from the stack in reverse order
+    while stack:
+        close_token = stack.pop()
+        rebuilt += close_token
+
+    return rebuilt
+
+
+def _extract_json_from_text(text: str) -> dict:
+    """Best-effort extraction of a JSON object from raw LLM output.
+
+    Strategy (in order):
+    1. Locate outermost { … } block and parse that.
+    2. Clean the substring of comments, trailing commas, and trailing tokens (e.g. <|im_end|>).
+    3. Direct json.loads.
+    4. If it fails and looks truncated, attempt to balance braces/brackets and parse.
+
+    Returns an empty dict if all strategies fail.
+    """
+    text = text.strip()
+    if not text:
+        logger.warning("_extract_json_from_text: empty text received")
+        return {}
+
+    # Locate outermost { … } block
+    start = text.find("{")
+    end = text.rfind("}")
+    if start == -1:
+        logger.warning("_extract_json_from_text: no opening brace '{' found")
+        return {}
+
+    # If closing brace is missing (truncated output), we try to parse from the opening brace to the end
+    if end == -1 or end < start:
+        candidate = text[start:]
+    else:
+        candidate = text[start: end + 1]
+
+    # Clean the candidate string:
+    # 1. Remove markdown syntax/fences if present within the candidate (e.g. ```json )
+    candidate = re.sub(r"```(?:json)?", "", candidate, flags=re.IGNORECASE).strip()
+    # 2. Remove trailing chat templates/special tokens
+    candidate = re.sub(r"<\|im_end\|>.*$", "", candidate).strip()
+
+    # Try parsing directly
+    try:
+        result = json.loads(candidate)
+        if isinstance(result, dict):
+            return result
+    except (json.JSONDecodeError, ValueError):
+        pass
+
+    # If direct parse failed, let's clean trailing commas and try again
+    # A trailing comma before a closing brace/bracket: e.g. , } or , ]
+    cleaned_candidate = re.sub(r",\s*([\]}])", r"\1", candidate)
+    try:
+        result = json.loads(cleaned_candidate)
+        if isinstance(result, dict):
+            return result
+    except (json.JSONDecodeError, ValueError):
+        pass
+
+    # If still failed, it might be truncated. Let's try to repair truncated JSON:
+    # We will walk through the string and attempt to balance the braces and brackets.
+    repaired = _repair_truncated_json(candidate)
+    if repaired:
+        try:
+            result = json.loads(repaired)
+            if isinstance(result, dict):
+                return result
+        except (json.JSONDecodeError, ValueError):
+            pass
+
+    logger.warning("_extract_json_from_text: could not extract JSON from response")
+    return {}
+
+
+def _build_prompt(text: str) -> str:
+    """Build the analysis prompt sent to the model."""
+    return (
+        "You are an expert economic and supply chain intelligence agent.\n"
+        "Analyze the document text below and respond with ONLY a valid JSON object — "
+        "no prose, no commentary, no markdown fences.\n\n"
+        "The JSON object MUST have exactly these keys:\n"
+        "{\n"
+        '  "summary": "A high-level executive summary of the document.",\n'
+        '  "entities": ["Organizations or commodities mentioned"],\n'
+        '  "countries": ["Countries or geographic locations involved"],\n'
+        '  "companies": ["Company names or brands mentioned"],\n'
+        '  "products": ["Items, products, or materials mentioned"],\n'
+        '  "economic_indicators": ["Financial rates, inflation, metrics, or trade volumes"],\n'
+        '  "supply_chain": ["Relationships like Supplier -> Manufacturer or Company -> Product"],\n'
+        '  "risks": ["Operational threats, price fluctuations, shortages, or transport delays"],\n'
+        '  "recommendations": ["Actionable steps for mitigating the identified risks"],\n'
+        '  "risk_level": "LOW or MEDIUM or HIGH"\n'
+        "}\n\n"
+        "Start your response with { and end with }. No other text.\n\n"
+        f"Document Text:\n{text}"
+    )
+
+
+def analyze_supply_chain_text(text: str) -> dict:
+    """Send normalised document text to the local llama-server and return structured analysis.
+
+    Returns a dict with all required keys on success, or a dict with
+    ``_validation_failed=True`` and a human-readable ``summary`` error message
+    on failure. Never raises an exception.
+    """
     # Pre-flight check
     status_ok, err_msg = check_ollama_status()
     if not status_ok:
         return {
-            "summary": f"Error: {err_msg}",
+            "summary": f"AI Server Error: {err_msg}",
             "risk_level": "HIGH",
             "_validation_failed": True,
         }
 
-    prompt = f"""
-    You are an expert economic and supply chain intelligence agent.
-    Analyze the text provided below and output a strictly formatted JSON object.
-    Do not include any chat commentary or conversational prose outside the valid JSON block.
+    prompt = _build_prompt(text)
+    system_msg = (
+        "You are a JSON-only economic analysis AI. "
+        "You ALWAYS respond with a single valid JSON object. No prose, no markdown."
+    )
 
-    The expected JSON output schema MUST be exactly:
-    {{
-      "summary": "A high-level executive summary of the document context.",
-      "entities": ["General organizations, organizations, or commodities mentioned"],
-      "countries": ["Specific countries or geographic locations involved"],
-      "companies": ["Specific company names or brands mentioned"],
-      "products": ["Specific items, products, or materials mentioned"],
-      "economic_indicators": ["Mentioned financial rates, inflation, metrics, or trade volumes"],
-      "supply_chain": ["Documented relationships like Supplier -> Manufacturer, Importer -> Exporter, or Company -> Product"],
-      "risks": ["Identified operational threats, price fluctuations, shortages, or transport delays"],
-      "recommendations": ["Actionable, strategic next steps for mitigating the logged risks"],
-      "risk_level": "LOW or MEDIUM or HIGH"
-    }}
+    def _make_payload(temperature: float, use_json_mode: bool, extra_user_suffix: str = "") -> dict:
+        payload = {
+            "messages": [
+                {"role": "system", "content": system_msg},
+                {"role": "user", "content": prompt + extra_user_suffix},
+            ],
+            "temperature": temperature,
+            "max_tokens": 1024,
+            "stream": False,
+        }
+        if use_json_mode:
+            payload["response_format"] = {"type": "json_object"}
+        return payload
 
-    Text to Analyze:
-    {text}
-    """
+    # Try JSON Mode first (modern llama-server), then fallback to standard mode
+    attempts = [
+        # Attempt 1: JSON mode, temperature 0.1
+        {"payload": _make_payload(0.1, use_json_mode=True), "desc": "JSON mode (temp 0.1)"},
+        # Attempt 2: JSON mode, temperature 0.0 with extra prompt strictness
+        {"payload": _make_payload(
+            0.0,
+            use_json_mode=True,
+            extra_user_suffix="\n\nCRITICAL: Respond with ONLY a JSON object. Start with { and end with }."
+         ), "desc": "JSON mode (temp 0.0, strict)"},
+        # Attempt 3: Fallback standard mode, temperature 0.1
+        {"payload": _make_payload(0.1, use_json_mode=False), "desc": "Standard mode fallback (temp 0.1)"},
+        # Attempt 4: Fallback standard mode, temperature 0.0, strict
+        {"payload": _make_payload(
+            0.0,
+            use_json_mode=False,
+            extra_user_suffix="\n\nCRITICAL: Respond with ONLY a JSON object. Start with { and end with }."
+         ), "desc": "Standard mode fallback (temp 0.0, strict)"},
+    ]
 
-    payload = {"model": MODEL_NAME, "prompt": prompt, "stream": False, "format": "json"}
-
-    # Try up to 2 times (initial attempt + 1 retry)
-    for attempt in range(2):
+    for attempt_num, attempt in enumerate(attempts, start=1):
+        payload = attempt["payload"]
+        desc = attempt["desc"]
         try:
-            response = requests.post(OLLAMA_API_URL, json=payload, timeout=90)
-            if response.status_code == 200:
-                response_json = response.json()
-                raw_response = response_json.get("response", "").strip()
-                try:
-                    data = json.loads(raw_response)
-                    if validate_analysis_schema(data):
-                        return data
-                except (json.JSONDecodeError, TypeError, ValueError):
-                    pass
-        except Exception:
-            pass
+            logger.info("Sending request to llama-server (Attempt %d: %s)...", attempt_num, desc)
+            response = requests.post(LLAMA_COMPLETION_URL, json=payload, timeout=180)
+            
+            # Print COMPLETE raw HTTP response as requested
+            print(f"--- RAW LLAMA-SERVER RESPONSE (Attempt {attempt_num}) ---")
+            print(response.text)
+            print("-----------------------------------------------------")
+            logger.info("Raw response printed to stdout.")
 
-    # If we exited the loop without returning valid data
+            # If it's a bad request (400) and we used JSON mode, it might be an old llama-server.
+            # We skip this attempt and try the next one (which will fall back to standard mode).
+            if response.status_code == 400 and "response_format" in payload:
+                logger.warning("Attempt %d failed with 400 Bad Request. JSON mode might not be supported. Falling back...", attempt_num)
+                continue
+
+            response.raise_for_status()
+            response_json = response.json()
+
+            # OpenAI-compatible response: choices[0].message.content
+            choices = response_json.get("choices", [])
+            raw_content: str = (
+                choices[0].get("message", {}).get("content", "")
+                if choices
+                else response_json.get("content", "")
+            )
+
+            data = _extract_json_from_text(raw_content)
+            if data and validate_analysis_schema(data):
+                return data
+
+            logger.warning("Attempt %d (%s): schema validation failed", attempt_num, desc)
+
+        except requests.exceptions.Timeout:
+            logger.warning("Attempt %d (%s): request timed out after 180s", attempt_num, desc)
+        except requests.exceptions.RequestException as exc:
+            logger.warning("Attempt %d (%s): request error: %s", attempt_num, desc, exc)
+        except Exception as exc:
+            logger.warning("Attempt %d (%s): unexpected error: %s", attempt_num, desc, exc)
+
     return {
-        "summary": "Error: Model returned an unexpected format. Try re-uploading or check the Ollama model.",
+        "summary": (
+            "The AI model returned an unexpected response format. "
+            "Please try re-uploading the document. "
+            "If the problem persists, check that llama-server is running correctly."
+        ),
         "risk_level": "HIGH",
         "_validation_failed": True,
     }

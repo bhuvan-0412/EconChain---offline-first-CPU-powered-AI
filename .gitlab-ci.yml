@@ -107,6 +107,8 @@ package:
 
 docker:
   stage: build
+  tags:
+    - wsl
   image: docker:24.0.9
   services:
     - name: docker:24.0.9-dind

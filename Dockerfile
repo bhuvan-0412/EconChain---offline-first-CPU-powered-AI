@@ -1,7 +1,4 @@
-# Stage 1: Get the Ollama binary
-FROM ollama/ollama:latest as ollama-bin
-
-# Stage 2: Build the final application image
+# Build the final application image
 FROM python:3.11-slim
 
 # Set system environment variables
@@ -19,8 +16,11 @@ RUN apt-get update && apt-get install -y \
     procps \
     && rm -rf /var/lib/apt/lists/*
 
-# Copy the Ollama binary from Stage 1
-COPY --from=ollama-bin /usr/bin/ollama /usr/bin/ollama
+# Download and install the standalone Ollama Linux binary directly.
+# This avoids pulling the massive ollama/ollama:latest image (3.11 GB),
+# reducing build time, network bandwidth, and runner disk space pressure.
+RUN curl -L https://ollama.com/download/ollama-linux-amd64 -o /usr/bin/ollama && \
+    chmod +x /usr/bin/ollama
 
 # Copy and install Python requirement modules
 COPY requirements.txt .
