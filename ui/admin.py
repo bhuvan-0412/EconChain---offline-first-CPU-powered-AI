@@ -12,21 +12,25 @@ def show_admin_dashboard():
 
     try:
         with get_connection() as conn:
+            # Pass the raw underlying connection to pandas for native query execution compatibility
+            raw_conn = getattr(conn, "conn", conn)
+
             # 1. Fetch Registered User Accounts
             users_df = pd.read_sql_query(
-                "SELECT id AS 'User ID', username AS 'Username', email AS 'Email Address', created_at AS 'Account Created' FROM users ORDER BY id DESC",
-                conn,
+                'SELECT id AS "User ID", username AS "Username", email AS "Email Address", created_at AS "Account Created" FROM users ORDER BY id DESC',
+                raw_conn,
             )
 
-            # 2. Fetch Master Audit Logs (audit_logs table not in schema, using empty df)
-            logs_df = pd.DataFrame(
-                columns=["Time", "User", "Action Taken", "Activity Details"]
+            # 2. Fetch Master Audit Logs
+            logs_df = pd.read_sql_query(
+                'SELECT timestamp AS "Time", username AS "User", action AS "Action Taken", details AS "Activity Details" FROM audit_logs ORDER BY id DESC',
+                raw_conn,
             )
 
             # 3. Fetch Ingested Documents
             docs_df = pd.read_sql_query(
-                "SELECT d.id AS 'File ID', u.username AS 'Uploaded By', d.filename AS 'File Name', d.file_type AS 'Format', d.upload_date AS 'Time Uploaded' FROM documents d JOIN users u ON d.user_id = u.id ORDER BY d.id DESC",
-                conn,
+                'SELECT d.id AS "File ID", u.username AS "Uploaded By", d.filename AS "File Name", d.file_type AS "Format", d.upload_date AS "Time Uploaded" FROM documents d JOIN users u ON d.user_id = u.id ORDER BY d.id DESC',
+                raw_conn,
             )
 
         # Layout Section 1: Session Actions & Security logs

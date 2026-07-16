@@ -17,5 +17,7 @@ def show_register():
             success, msg = process_registration(full_name, username, email, password)
             if success:
                 st.success(msg)
+                st.session_state["anonymous_nav"] = "Secure Access Login"
+                st.rerun()
             else:
                 st.error(msg)

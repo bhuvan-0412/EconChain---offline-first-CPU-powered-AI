@@ -3,8 +3,9 @@ from services.pdf_reader import extract_text_from_pdf
 from services.ocr import extract_text_from_image
 from services.llm import analyze_supply_chain_text, check_ollama_status
 from utils.helpers import clean_extracted_text
-from database.queries import insert_document, insert_extracted_data
+from database.queries import insert_document, insert_extracted_data, insert_audit_log
 import json
+
 
 
 def show_upload():
@@ -82,9 +83,12 @@ def show_upload():
                 cleaned_text = clean_extracted_text(raw_text)
 
             if not cleaned_text.strip() or cleaned_text.startswith("Error"):
-                st.error(
-                    "We couldn't read any text from this file. Please make sure the text is clear and readable."
-                )
+                if cleaned_text.startswith("Error"):
+                    st.error(cleaned_text)
+                else:
+                    st.error(
+                        "We couldn't read any text from this file. Please make sure the text is clear and readable."
+                    )
                 return
 
             # Step 2: Send to Local AI
@@ -107,16 +111,27 @@ def show_upload():
                 risk_level = structured_analysis.get("risk_level", "MEDIUM").upper()
 
             # Step 3: Save to Database
-            with st.spinner("Saving results to your local history..."):
-                doc_id = insert_document(
-                    st.session_state["user_id"], filename, file_type, cleaned_text
-                )
-                insert_extracted_data(
-                    user_id=st.session_state["user_id"],
-                    document_id=doc_id,
-                    extracted_json=json.dumps(structured_analysis),
-                    risk_level=risk_level,
-                )
+            try:
+                with st.spinner("Saving results to your local history..."):
+                    doc_id = insert_document(
+                        st.session_state["user_id"], filename, file_type, cleaned_text
+                    )
+                    insert_extracted_data(
+                        user_id=st.session_state["user_id"],
+                        document_id=doc_id,
+                        extracted_json=json.dumps(structured_analysis),
+                        risk_level=risk_level,
+                    )
+                    insert_audit_log(
+                        st.session_state["username"],
+                        "DOCUMENT_INGESTION",
+                        f"Analyzed and ingested document '{filename}' (Type: {file_type}, Risk: {risk_level})."
+                    )
+            except Exception as e:
+                import logging
+                logging.getLogger(__name__).error(f"Database insertion error: {e}", exc_info=True)
+                st.error("⚠️ Failed to save results to database. Please check your database space and permissions.")
+                return
 
             st.success("All done! Your analysis is saved.")
             st.markdown("---")

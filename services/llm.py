@@ -42,7 +42,7 @@ _VALID_RISK_LEVELS: set[str] = {"LOW", "MEDIUM", "HIGH"}
 
 
 def check_ollama_status() -> tuple[bool, str]:
-    """Check whether the local llama-server is reachable and healthy.
+    """Check whether the local llama-server or Ollama is reachable and healthy.
 
     Returns:
         (True, "")  if the server is up and ready.
@@ -58,16 +58,29 @@ def check_ollama_status() -> tuple[bool, str]:
         if response.status_code == 503:
             # Server is starting up / loading model — treat as available
             return True, ""
+        if response.status_code == 404:
+            # Possibly Ollama, which doesn't have /health endpoint.
+            # Check the base URL to verify if Ollama is running.
+            base_resp = requests.get(LLAMA_SERVER_URL, timeout=5)
+            if base_resp.status_code == 200 and "Ollama is running" in base_resp.text:
+                return True, ""
         return (
             False,
             f"AI server responded with status {response.status_code}. "
             "It may still be loading the model — wait a moment and try again.",
         )
     except requests.exceptions.ConnectionError:
+        # Check if Ollama is running (in case port was just changed)
+        try:
+            base_resp = requests.get(LLAMA_SERVER_URL, timeout=5)
+            if base_resp.status_code == 200 and "Ollama is running" in base_resp.text:
+                return True, ""
+        except Exception:
+            pass
         return (
             False,
             f"Cannot reach AI server at {LLAMA_SERVER_URL}. "
-            "Start llama-server with: llama-server -m <model.gguf> --port 8080",
+            "Start llama-server or Ollama on the configured port.",
         )
     except requests.exceptions.Timeout:
         return (
@@ -214,95 +227,219 @@ def _repair_truncated_json(json_str: str) -> str:
     return rebuilt
 
 
+def _extract_json_candidates(text: str) -> list[str]:
+    """Finds all potential JSON block candidates starting with '{' and ending with '}' by balancing braces.
+    Handles quotes (double and single) and backslash escapes.
+    Returns candidates sorted by length descending (largest outermost blocks first).
+    """
+    candidates = []
+    n = len(text)
+    for i in range(n):
+        if text[i] == '{':
+            brace_count = 0
+            in_string = False
+            string_char = None
+            escape = False
+            j = i
+            while j < n:
+                char = text[j]
+                if escape:
+                    escape = False
+                    j += 1
+                    continue
+                if char == '\\':
+                    escape = True
+                    j += 1
+                    continue
+                if in_string:
+                    if char == string_char:
+                        in_string = False
+                        string_char = None
+                    j += 1
+                    continue
+                if char in ('"', "'"):
+                    in_string = True
+                    string_char = char
+                    j += 1
+                    continue
+                if char == '{':
+                    brace_count += 1
+                elif char == '}':
+                    brace_count -= 1
+                    if brace_count == 0:
+                        candidates.append(text[i:j+1])
+                        break
+                j += 1
+    # Sort by length descending to prioritize outermost JSON structures
+    candidates.sort(key=len, reverse=True)
+    return candidates
+
+
+def _backtrack_and_repair_json(candidate: str) -> dict:
+    """Attempts to parse the candidate by repairing it. If it fails, backtracks to previous commas
+    outside of closed structures and attempts to repair and parse again.
+    """
+    candidate = candidate.strip()
+    if not candidate:
+        return {}
+
+    # Try direct repair first
+    repaired = _repair_truncated_json(candidate)
+    try:
+        res = json.loads(repaired)
+        if isinstance(res, dict):
+            return res
+    except Exception:
+        pass
+
+    # If it fails, find backtrack points (commas outside of double quotes)
+    commas = []
+    in_string = False
+    escape = False
+    for idx, char in enumerate(candidate):
+        if escape:
+            escape = False
+            continue
+        if char == '\\':
+            escape = True
+            continue
+        if char == '"':
+            in_string = not in_string
+            continue
+        if not in_string and char == ',':
+            commas.append(idx)
+
+    # Try truncating at each comma from right to left
+    for comma_idx in reversed(commas):
+        truncated = candidate[:comma_idx]
+        repaired = _repair_truncated_json(truncated)
+        try:
+            res = json.loads(repaired)
+            if isinstance(res, dict):
+                logger.info(f"Successfully repaired truncated JSON by backtracking to index {comma_idx}")
+                return res
+        except Exception:
+            pass
+
+    return {}
+
+
 def _extract_json_from_text(text: str) -> dict:
     """Best-effort extraction of a JSON object from raw LLM output.
 
     Strategy (in order):
-    1. Locate outermost { … } block and parse that.
-    2. Clean the substring of comments, trailing commas, and trailing tokens (e.g. <|im_end|>).
-    3. Direct json.loads.
-    4. If it fails and looks truncated, attempt to balance braces/brackets and parse.
-
-    Returns an empty dict if all strategies fail.
+    1. Check for exact direct JSON match.
+    2. Extract balanced braces candidates (outermost first) and attempt to parse.
+    3. Fall back to finding first '{', clean markdown wrapper, and apply backtracking repair.
     """
     text = text.strip()
     if not text:
         logger.warning("_extract_json_from_text: empty text received")
         return {}
 
-    # Locate outermost { … } block
-    start = text.find("{")
-    end = text.rfind("}")
-    if start == -1:
-        logger.warning("_extract_json_from_text: no opening brace '{' found")
-        return {}
-
-    # If closing brace is missing (truncated output), we try to parse from the opening brace to the end
-    if end == -1 or end < start:
-        candidate = text[start:]
-    else:
-        candidate = text[start: end + 1]
-
-    # Clean the candidate string:
-    # 1. Remove markdown syntax/fences if present within the candidate (e.g. ```json )
-    candidate = re.sub(r"```(?:json)?", "", candidate, flags=re.IGNORECASE).strip()
-    # 2. Remove trailing chat templates/special tokens
-    candidate = re.sub(r"<\|im_end\|>.*$", "", candidate).strip()
-
-    # Try parsing directly
+    # 1. Try direct parse
     try:
-        result = json.loads(candidate)
+        result = json.loads(text)
         if isinstance(result, dict):
             return result
     except (json.JSONDecodeError, ValueError):
         pass
 
-    # If direct parse failed, let's clean trailing commas and try again
-    # A trailing comma before a closing brace/bracket: e.g. , } or , ]
-    cleaned_candidate = re.sub(r",\s*([\]}])", r"\1", candidate)
-    try:
-        result = json.loads(cleaned_candidate)
-        if isinstance(result, dict):
-            return result
-    except (json.JSONDecodeError, ValueError):
-        pass
-
-    # If still failed, it might be truncated. Let's try to repair truncated JSON:
-    # We will walk through the string and attempt to balance the braces and brackets.
-    repaired = _repair_truncated_json(candidate)
-    if repaired:
+    # 2. Extract balanced JSON block candidates
+    candidates = _extract_json_candidates(text)
+    for candidate in candidates:
         try:
-            result = json.loads(repaired)
+            result = json.loads(candidate)
             if isinstance(result, dict):
                 return result
         except (json.JSONDecodeError, ValueError):
             pass
 
+    # 3. Fallback: find outermost '{' and attempt backtrack/repair
+    start = text.find("{")
+    if start != -1:
+        candidate = text[start:]
+        # Remove trailing chat templates/special tokens or code fences within candidate
+        candidate = re.sub(r"```(?:json)?", "", candidate, flags=re.IGNORECASE).strip()
+        candidate = re.sub(r"<\|im_end\|>.*$", "", candidate).strip()
+
+        result = _backtrack_and_repair_json(candidate)
+        if result:
+            return result
+
     logger.warning("_extract_json_from_text: could not extract JSON from response")
     return {}
+
+
+def _classify_and_log_response(text: str) -> None:
+    """Classifies the llama-server response format and logs the result."""
+    text_stripped = text.strip()
+    if not text_stripped:
+        logger.info("Response classification: EMPTY")
+        return
+
+    # Check if valid JSON
+    try:
+        parsed = json.loads(text_stripped)
+        if isinstance(parsed, dict):
+            logger.info("Response classification: VALID JSON")
+            return
+    except json.JSONDecodeError:
+        pass
+
+    # Check for Markdown/fenced JSON
+    has_fences = "```" in text_stripped
+    
+    # Check for outermost braces
+    has_start_brace = "{" in text_stripped
+    has_end_brace = "}" in text_stripped
+    
+    # Check if we can extract JSON from it
+    extracted = _extract_json_from_text(text)
+    
+    if extracted:
+        if has_fences:
+            logger.info("Response classification: FENCED JSON (inside markdown)")
+        elif not has_end_brace and has_start_brace:
+            logger.info("Response classification: TRUNCATED/PARTIAL JSON (recovered)")
+        else:
+            logger.info("Response classification: MALFORMED BUT RECOVERABLE JSON")
+    else:
+        if has_fences:
+            logger.info("Response classification: MARKDOWN WITH INVALID JSON")
+        else:
+            logger.info("Response classification: MALFORMED/INVALID")
+
 
 
 def _build_prompt(text: str) -> str:
     """Build the analysis prompt sent to the model."""
     return (
         "You are an expert economic and supply chain intelligence agent.\n"
-        "Analyze the document text below and respond with ONLY a valid JSON object — "
-        "no prose, no commentary, no markdown fences.\n\n"
-        "The JSON object MUST have exactly these keys:\n"
+        "Analyze the document text below and output a single, raw JSON object. "
+        "Strict constraints:\n"
+        "1. Do not wrap the JSON object in markdown code blocks or code fences (e.g. do not use ```json).\n"
+        "2. Do not include any natural language introduction, preamble, explanation, or postscript.\n"
+        "3. Output only the raw JSON object, starting with '{' and ending with '}'.\n"
+        "4. Do not include comments or invalid JSON syntax.\n\n"
+        "The JSON object must have exactly these keys:\n"
         "{\n"
         '  "summary": "A high-level executive summary of the document.",\n'
-        '  "entities": ["Organizations or commodities mentioned"],\n'
-        '  "countries": ["Countries or geographic locations involved"],\n'
-        '  "companies": ["Company names or brands mentioned"],\n'
-        '  "products": ["Items, products, or materials mentioned"],\n'
-        '  "economic_indicators": ["Financial rates, inflation, metrics, or trade volumes"],\n'
-        '  "supply_chain": ["Relationships like Supplier -> Manufacturer or Company -> Product"],\n'
-        '  "risks": ["Operational threats, price fluctuations, shortages, or transport delays"],\n'
-        '  "recommendations": ["Actionable steps for mitigating the identified risks"],\n'
+        '  "entities": ["list of organizations or commodities mentioned"],\n'
+        '  "countries": ["list of countries or geographic locations involved"],\n'
+        '  "companies": ["list of company names or brands mentioned"],\n'
+        '  "products": ["list of items, products, or materials mentioned"],\n'
+        '  "economic_indicators": ["list of financial rates, inflation, metrics, or trade volumes"],\n'
+        '  "supply_chain": ["list of relationships like Supplier -> Manufacturer or Company -> Product"],\n'
+        '  "risks": ["list of operational threats, price fluctuations, shortages, or transport delays"],\n'
+        '  "recommendations": ["list of actionable steps for mitigating the identified risks"],\n'
         '  "risk_level": "LOW or MEDIUM or HIGH"\n'
         "}\n\n"
-        "Start your response with { and end with }. No other text.\n\n"
-        f"Document Text:\n{text}"
+        "Value formatting constraints:\n"
+        "- All fields except 'summary' and 'risk_level' MUST be flat lists/arrays of strings.\n"
+        "- 'summary' must be a string.\n"
+        "- 'risk_level' must be exactly one of: LOW, MEDIUM, or HIGH.\n\n"
+        f"Document Text to analyze:\n{text}"
     )
 
 
@@ -324,12 +461,13 @@ def analyze_supply_chain_text(text: str) -> dict:
 
     prompt = _build_prompt(text)
     system_msg = (
-        "You are a JSON-only economic analysis AI. "
-        "You ALWAYS respond with a single valid JSON object. No prose, no markdown."
+        "You are a helpful economic and supply chain intelligence assistant. "
+        "You must analyze the text and respond with a valid JSON object."
     )
 
     def _make_payload(temperature: float, use_json_mode: bool, extra_user_suffix: str = "") -> dict:
         payload = {
+            "model": "qwen2.5:3b",
             "messages": [
                 {"role": "system", "content": system_msg},
                 {"role": "user", "content": prompt + extra_user_suffix},
@@ -337,6 +475,7 @@ def analyze_supply_chain_text(text: str) -> dict:
             "temperature": temperature,
             "max_tokens": 1024,
             "stream": False,
+            "stop": ["<|im_end|>", "<|im_start|>", "<|eot_id|>", "<|end_of_text|>", "<|eom_id|>"],
         }
         if use_json_mode:
             payload["response_format"] = {"type": "json_object"}
@@ -369,11 +508,16 @@ def analyze_supply_chain_text(text: str) -> dict:
             logger.info("Sending request to llama-server (Attempt %d: %s)...", attempt_num, desc)
             response = requests.post(LLAMA_COMPLETION_URL, json=payload, timeout=180)
             
-            # Print COMPLETE raw HTTP response as requested
+            # Print and log details of the raw HTTP response as requested in Phases 1, 2, & 3
+            logger.info("HTTP Status Code: %d", response.status_code)
+            logger.info("HTTP Response Headers: %s", json.dumps(dict(response.headers), indent=2))
+            
             print(f"--- RAW LLAMA-SERVER RESPONSE (Attempt {attempt_num}) ---")
+            print(f"Status: {response.status_code}")
+            print(f"Headers: {json.dumps(dict(response.headers), indent=2)}")
             print(response.text)
             print("-----------------------------------------------------")
-            logger.info("Raw response printed to stdout.")
+            logger.info("Raw response details printed to stdout.")
 
             # If it's a bad request (400) and we used JSON mode, it might be an old llama-server.
             # We skip this attempt and try the next one (which will fall back to standard mode).
@@ -386,12 +530,21 @@ def analyze_supply_chain_text(text: str) -> dict:
 
             # OpenAI-compatible response: choices[0].message.content
             choices = response_json.get("choices", [])
-            raw_content: str = (
-                choices[0].get("message", {}).get("content", "")
-                if choices
-                else response_json.get("content", "")
-            )
+            raw_content: str = ""
+            finish_reason: str = "unknown"
+            if choices:
+                message = choices[0].get("message", {})
+                raw_content = message.get("content", "")
+                finish_reason = choices[0].get("finish_reason", "unknown")
+            else:
+                raw_content = response_json.get("content", "")
 
+            usage = response_json.get("usage", {})
+            logger.info("Raw response choices content length: %d chars", len(raw_content))
+            logger.info("Token usage: %s", json.dumps(usage, indent=2))
+            logger.info("Finish reason: %s", finish_reason)
+
+            _classify_and_log_response(raw_content)
             data = _extract_json_from_text(raw_content)
             if data and validate_analysis_schema(data):
                 return data

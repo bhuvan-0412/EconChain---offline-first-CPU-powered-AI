@@ -117,3 +117,22 @@ def get_user_history(user_id: int) -> list:
         return cursor.fetchall()
     finally:
         conn.close()
+
+
+def insert_audit_log(username: str, action: str, details: str) -> None:
+    """Insert a new master system control panel audit log entry."""
+    conn = get_connection()
+    try:
+        cursor = conn.cursor()
+        cursor.execute(
+            "INSERT INTO audit_logs (username, action, details) VALUES (?, ?, ?)",
+            (username, action, details),
+        )
+        conn.commit()
+    except Exception as e:
+        import logging
+        logging.getLogger(__name__).error(f"Failed to insert audit log: {e}", exc_info=True)
+        conn.rollback()
+    finally:
+        conn.close()
+

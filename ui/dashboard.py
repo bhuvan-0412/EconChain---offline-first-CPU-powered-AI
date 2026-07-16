@@ -8,7 +8,14 @@ def show_dashboard():
     st.subheader(f"Analyst Focus: {st.session_state['full_name']}")
     st.markdown("---")
 
-    records = get_user_history(st.session_state["user_id"])
+    try:
+        records = get_user_history(st.session_state["user_id"])
+    except Exception as e:
+        import logging
+        logging.getLogger(__name__).error(f"Error retrieving user history: {e}", exc_info=True)
+        st.error("⚠️ Unable to load dashboard records from the database. Please try again.")
+        return
+
     if not records:
         st.info(
             "No documents analyzed yet. Go to the Upload page to generate intelligence assets."

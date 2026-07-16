@@ -53,6 +53,17 @@ def init_db() -> None:
             )
         """)
 
+        # 4. Audit logs table
+        cursor.execute("""
+            CREATE TABLE IF NOT EXISTS audit_logs (
+                id         INTEGER PRIMARY KEY AUTOINCREMENT,
+                timestamp  TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                username   TEXT    NOT NULL,
+                action     TEXT    NOT NULL,
+                details    TEXT    NOT NULL
+            )
+        """)
+
         conn.commit()
     finally:
         conn.close()
