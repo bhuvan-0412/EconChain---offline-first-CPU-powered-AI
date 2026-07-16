@@ -1,6 +1,7 @@
 # --- Core Application Dependencies ---
 # streamlit: Multiple CVEs fixed in >=1.41.0
 streamlit>=1.41.0,<2.0.0
+Flask>=3.0.0
 # pypdf: Multiple CVEs fixed in >=6.13.3 (PdfReader/extract_text API unchanged)
 pypdf>=6.13.3,<8.0.0
 pymupdf>=1.24.0,<2.0.0

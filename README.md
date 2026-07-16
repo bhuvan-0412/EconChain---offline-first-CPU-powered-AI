@@ -486,4 +486,27 @@ Developed as part of the **CPU-First Offline AI Hackathon**.
 
 ______________________________________________________________________
 
+# 🚀 How to Deploy in Production
+
+EconChain AI employs a **decoupled deployment architecture** to run in production cloud environments, separating the stateless serverless layer from the stateful UI and database layer.
+
+## 1. Vercel Serverless Gateway (Stateless)
+The repository contains a Vercel-compatible gateway:
+* **Vercel Routing**: Configured in `vercel.json` to forward incoming traffic.
+* **Serverless Entrypoint**: `api/index.py` boots a lightweight Flask service showing a landing page and redirecting `/dashboard` traffic to the running Streamlit service.
+* **Deploy to Vercel**: Connect your GitHub repository to Vercel and set:
+  * `STREAMLIT_APP_URL`: The URL of your running Streamlit application.
+
+## 2. Render Persistent App & Database (Stateful)
+Because Streamlit requires persistent WebSocket connections and a running Python process, it should be deployed on a PaaS provider like Render or Railway.
+* **Render Blueprint**: The `render.yaml` configuration auto-provisions a managed PostgreSQL database and a Streamlit web service.
+* **Deploy to Render**: 
+  1. Upload this repository to GitHub.
+  2. Create a new **Blueprint Instance** on Render.
+  3. Select this repository and click **Apply**.
+  4. Ensure your remote LLM URL is configured under `LLAMA_SERVER_URL` in the environment variables (e.g. pointing to a hosted Ollama, llama.cpp, or OpenAI-compatible endpoint).
+
+______________________________________________________________________
+
 > **EconChain AI transforms unstructured economic and supply chain documents into structured, searchable, and actionable intelligence—completely offline, securely, and efficiently using local AI.**
+

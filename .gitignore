@@ -1,6 +1,8 @@
 # Python virtual environments
 venv/
 .venv/
+.win_venv/
+.wsl_venv/
 env/
 # Environment variables - only ignore the real .env, not the example template
 .env
